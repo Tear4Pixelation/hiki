@@ -1,0 +1,31 @@
+package = io.hiki.server.sodium
+# The libsodium functions the server uses (sealed feed cursors, accounts.md A18; Argon2id password hashes and SHA-256,
+# A1-A3), declared here instead of including <sodium.h>, so the bindings need no headers on the build host. libsodium
+# itself is built from its signed release and linked statically (server/build.gradle.kts, buildLibsodiumStaticLibrary…).
+# Signatures as in libsodium 1.0.22's sodium/core.h, sodium/randombytes.h, sodium/crypto_aead_xchacha20poly1305.h,
+# sodium/crypto_pwhash.h and sodium/crypto_hash_sha256.h.
+---
+#include <stddef.h>
+
+int sodium_init(void);
+
+void randombytes_buf(void * const buf, const size_t size);
+
+int crypto_aead_xchacha20poly1305_ietf_encrypt(unsigned char *c, unsigned long long *clen_p,
+                                               const unsigned char *m, unsigned long long mlen,
+                                               const unsigned char *ad, unsigned long long adlen,
+                                               const unsigned char *nsec, const unsigned char *npub,
+                                               const unsigned char *k);
+
+int crypto_aead_xchacha20poly1305_ietf_decrypt(unsigned char *m, unsigned long long *mlen_p,
+                                               unsigned char *nsec,
+                                               const unsigned char *c, unsigned long long clen,
+                                               const unsigned char *ad, unsigned long long adlen,
+                                               const unsigned char *npub, const unsigned char *k);
+
+int crypto_pwhash(unsigned char * const out, unsigned long long outlen,
+                  const char * const passwd, unsigned long long passwdlen,
+                  const unsigned char * const salt,
+                  unsigned long long opslimit, size_t memlimit, int alg);
+
+int crypto_hash_sha256(unsigned char *out, const unsigned char *in, unsigned long long inlen);

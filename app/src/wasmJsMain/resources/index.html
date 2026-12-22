@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hiki</title>
+    <!-- Installable web app (docs/deploy.md "Offline web app"); the colours are hiki.css's surface. -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#fef7ff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#141218" media="(prefers-color-scheme: dark)">
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="Hiki">
+    <!-- No inline style or script: the server's Content-Security-Policy allows neither (WebAppPolicy). The production
+         build (`:app:wasmJsBrowserDistribution`) adds `integrity` to these six tags. hiki-loader.js loads the app
+         (hiki.js, from the template below) once it knows which build to start (docs/update-flow.md §4.2). -->
+    <link rel="stylesheet" href="hiki.css">
+    <script src="browser-check.js"></script>
+    <script src="startup-diagnostics.js"></script>
+    <script src="trusted-types.js"></script>
+    <script src="hiki-loader.js"></script>
+    <template id="hiki-app-script"><script src="hiki.js"></script></template>
+</head>
+<body>
+<!-- The loading screen (docs/update-flow.md §4.3): plain HTML and CSS, shown from the first paint until the app's first
+     frame (`data-hiki-started`). hiki-loader.js picks what it says (`data-hiki-loading`). -->
+<main id="hiki-loading" class="hiki-loading" aria-busy="true" aria-label="Loading Hiki">
+    <svg class="hiki-loading-icon" viewBox="0 0 512 512" width="96" height="96" aria-hidden="true">
+        <rect width="512" height="512" rx="112" fill="#6750A4"/>
+        <path fill="#FFFFFF" d="M160 136h56v92h80v-92h56v240h-56v-100h-80v100h-56z"/>
+    </svg>
+    <div class="hiki-loading-below">
+        <div class="hiki-loading-indicator" aria-hidden="true"><div class="hiki-loading-turn"><div class="hiki-loading-shape"></div></div></div>
+        <svg class="hiki-loading-bar" viewBox="0 0 240 10" width="240" height="10" aria-hidden="true">
+            <line id="hiki-loading-track" x1="10" y1="5" x2="238" y2="5"/>
+            <circle id="hiki-loading-stop" cx="238" cy="5" r="2"/>
+            <path id="hiki-loading-active" d="M2 5"/>
+        </svg>
+        <p id="hiki-loading-title" class="hiki-loading-title"></p>
+        <p id="hiki-loading-detail" class="hiki-loading-detail" aria-live="polite"></p>
+        <p id="hiki-loading-note" class="hiki-loading-note"></p>
+    </div>
+</main>
+<!-- Shown by browser-check.js (hidden otherwise) when this page can't run Hiki. -->
+<main id="hiki-insecure" class="hiki-notice" hidden>
+    <div>
+        <h1>Hiki needs a secure connection</h1>
+        <p>Open it over https, or on this computer at <code>localhost</code>.</p>
+        <p>Over a plain http address the browser keeps Hiki from storing your pages and from its encryption.</p>
+        <p class="hiki-notice-browser" id="hiki-insecure-browser"></p>
+    </div>
+</main>
+<main id="hiki-unsupported" class="hiki-notice" hidden>
+    <div>
+        <h1>This browser can't run Hiki</h1>
+        <p>Hiki needs a current version of Chrome, Edge, Firefox or Safari (on iPhone and iPad: iOS 18.2 or newer).</p>
+        <p id="hiki-unsupported-detail"></p>
+        <p class="hiki-notice-browser" id="hiki-unsupported-browser"></p>
+    </div>
+</main>
+<!-- Shown by startup-diagnostics.js when the app didn't start (an error, or no window after a while). -->
+<main id="hiki-start-failed" class="hiki-notice" hidden>
+    <div>
+        <h1>Hiki couldn't start</h1>
+        <p>Reload the page to try again. If it keeps happening, send this text to whoever runs your Hiki server:</p>
+        <pre id="hiki-start-failed-detail"></pre>
+    </div>
+</main>
+</body>
+</html>

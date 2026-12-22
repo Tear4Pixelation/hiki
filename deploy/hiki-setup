@@ -1,0 +1,1815 @@
+#!/usr/bin/env bash
+# hiki-setup: the deploy configurator for a hosted Hiki server (docs/deploy.md "Quick start").
+#
+# Run it on the server, in the directory that holds hiki-server-<version>-linux-x64.tar.gz. It asks how Hiki should run
+# (Podman Quadlet or compose, docker compose, or the binary under systemd), which reverse proxy, and the URL, port and
+# data directory of each Hiki server, then writes a folder hiki-deploy-<name>/ with the unit or compose files, the proxy
+# configuration, a firewall hint and INSTRUCTIONS.md: every command to run, in order, with your answers filled in.
+#
+# It changes nothing on the machine: no sudo, no podman, docker or systemctl calls, no writes outside the new folder.
+# It only reads (whether podman, docker, pasta or a firewall tool exist; /etc/subuid; SELinux) to pick defaults.
+# Needs bash and coreutils, nothing else. ./hiki-setup --help lists the options for use without questions.
+set -euo pipefail
+umask 022
+
+script_name=${0##*/}
+
+die() { printf '%s: %s\n' "$script_name" "$*" >&2; exit 2; }
+say() { printf '%s\n' "$*" >&2; }
+trim() { local text=$1; text=${text#"${text%%[![:space:]]*}"}; text=${text%"${text##*[![:space:]]}"}; printf '%s' "$text"; }
+
+usage() {
+	cat <<'EOF'
+Usage: ./hiki-setup [options]
+
+Run it in the directory with hiki-server-<version>-linux-x64.tar.gz. Without options it asks every question (with
+defaults in brackets: Enter takes them). It writes a folder hiki-deploy-<name>/ with the files and INSTRUCTIONS.md and
+prints the instructions; it installs and starts nothing.
+
+How Hiki runs:
+  --runtime podman|docker|binary   Containers with Podman or Docker, or the plain binary under systemd (lightest)
+  --method quadlet|compose         Podman only: a Quadlet systemd unit (recommended) or compose. Docker: compose
+  --rootful | --rootless           Podman only: as root (the usual server setup) or as your user
+  --proxy caddy|nginx|traefik|apache|none
+                                   The reverse proxy in front (none: you configure your own; the needs are printed)
+  --image-source registry|build    Containers: the published image, updated automatically (default), or one you
+                                   build from the release (updates by hand)
+  --image NAME:TAG                 Containers: the image (default ghcr.io/tear4pixelation/hiki-server:stable, or
+                                   localhost/hiki-server:latest when built)
+  --selinux yes|no                 Containers: relabel the data directory for SELinux (default: detected)
+  --acme-email ADDRESS             Traefik only: the e-mail for Let's Encrypt (optional)
+
+Each Hiki server (repeat for more than one; every --url starts the next server, the options after it belong to it):
+  --url URL                        The public URL users type: https://hiki.example.com (http:// only for this
+                                   machine or a private network)
+  --name NAME                      Short name, needed with more than one server: units and containers are hiki-NAME
+  --port PORT                      The loopback port the proxy connects to (default 8090, then 8091, ...)
+  --data PATH                      The data directory on the host (default /srv/hiki/data for containers,
+                                   ~/hiki-data when rootless, /var/lib/hiki for the binary)
+
+Advanced (asked only after "Advanced options? [no]"; giving any of them answers yes):
+  --listen ADDRESS                 The proxy runs on another machine: Hiki listens on this private address (plain
+                                   http, so a private network only) instead of 127.0.0.1
+  --proxy-address ADDRESS[/BITS]   ... and believes X-Forwarded-For only from the proxy there (HIKI_TRUSTED_PROXIES)
+  --tls acme|existing              The proxy gets certificates itself (default) or uses certificate files you have
+  --cert PATH --key PATH           With --tls existing, per Hiki server (after its --url)
+  --memory SIZE                    Memory limit, e.g. 512M (default 512M for the binary, none for containers)
+  --storage-limits on|off          HIKI_STORAGE_LIMITS (default on; usage is measured either way)
+  --quota MB                       HIKI_WORKSPACE_QUOTA_MB, the default workspace quota (default 1000; 0 = none)
+  --firewall auto|ufw|firewalld|nftables|none
+                                   Which firewall commands to give (default auto: what is installed)
+
+Other:
+  --archive FILE                   The release archive, if there is more than one here
+  --output DIR                     The folder to write (default hiki-deploy-<name or date>; must not exist yet)
+  --yes, -y                        Ask nothing: take the defaults for everything not given (--url is required)
+  --help, -h                       This text
+
+Example:
+  ./hiki-setup --runtime podman --method quadlet --rootful --proxy caddy --url https://hiki.example.com --yes
+  ./hiki-setup --runtime docker --proxy nginx --url https://a.example.com --name a --url https://b.example.com --name b -y
+EOF
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Options
+
+runtime="" method="" rootmode="" proxy="" image_source="" image="" selinux="" acme_email="" archive="" output_dir="" assume_yes=0
+instance_names=() instance_urls=() instance_ports=() instance_data=() instance_certs=() instance_keys=()
+advanced="" listen_address="" proxy_address="" tls_mode="" memory_limit="" storage_limits="" workspace_quota="" firewall=""
+current_instance=-1
+registry_image=ghcr.io/tear4pixelation/hiki-server:stable
+
+new_instance() {
+	instance_names+=(""); instance_urls+=(""); instance_ports+=(""); instance_data+=(""); instance_certs+=(""); instance_keys+=("")
+	current_instance=$((${#instance_urls[@]} - 1))
+}
+
+while [[ $# -gt 0 ]]; do
+	if [[ $1 == --*=* ]]; then set -- "${1%%=*}" "${1#*=}" "${@:2}"; fi
+	option=$1
+	case $option in
+		--help | -h) usage; exit 0 ;;
+		--yes | -y) assume_yes=1; shift; continue ;;
+		--rootful) rootmode=rootful; shift; continue ;;
+		--rootless) rootmode=rootless; shift; continue ;;
+		--advanced) advanced=yes; shift; continue ;;
+		--runtime | --method | --proxy | --image-source | --image | --selinux | --acme-email | --archive | --output | --url | --name | --port | --data | \
+			--listen | --proxy-address | --tls | --memory | --storage-limits | --quota | --firewall | --cert | --key)
+			[[ $# -ge 2 && -n $2 ]] || die "$option needs a value (--help lists the options)"
+			value=$2; shift 2 ;;
+		*) die "unknown option '$option' (--help lists the options)" ;;
+	esac
+	case $option in
+		--runtime) runtime=$value ;;
+		--method) method=$value ;;
+		--proxy) proxy=$value ;;
+		--image-source) image_source=$value ;;
+		--image) image=$value ;;
+		--selinux) selinux=$value ;;
+		--acme-email) acme_email=$value ;;
+		--archive) archive=$value ;;
+		--output) output_dir=$value ;;
+		--listen) listen_address=$value advanced=yes ;;
+		--proxy-address) proxy_address=$value advanced=yes ;;
+		--tls) tls_mode=$value advanced=yes ;;
+		--memory) memory_limit=$value advanced=yes ;;
+		--storage-limits) storage_limits=$value advanced=yes ;;
+		--quota) workspace_quota=$value advanced=yes ;;
+		--firewall) firewall=$value advanced=yes ;;
+		--url)
+			if ((current_instance < 0)) || [[ -n ${instance_urls[current_instance]} ]]; then new_instance; fi
+			instance_urls[current_instance]=$value ;;
+		--name | --port | --data | --cert | --key)
+			((current_instance >= 0)) || new_instance
+			case $option in
+				--cert) instance_certs[current_instance]=$value advanced=yes ;;
+				--key) instance_keys[current_instance]=$value advanced=yes ;;
+				--name) instance_names[current_instance]=$value ;;
+				--port) instance_ports[current_instance]=$value ;;
+				--data) instance_data[current_instance]=$value ;;
+			esac ;;
+	esac
+done
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Questions: ask_choice and ask_text take a value given as an option (checked, never asked), else the default with
+# --yes, else they ask until the answer is valid. A validator prints the normalized value, or the reason and fails.
+
+read_answer() {
+	local answer
+	if ! IFS= read -r answer; then
+		say ""
+		die "no answer (the input ended); give the remaining values as options, or --yes for the defaults"
+	fi
+	trim "$answer"
+}
+
+# ask_choice VARIABLE "Question" default "key|What it is" ...
+ask_choice() {
+	local variable=$1 question=$2 default=$3
+	shift 3
+	local options=("$@") keys=() option answer key i
+	for option in "${options[@]}"; do keys+=("${option%%|*}"); done
+	local given=${!variable}
+	if [[ -n $given ]]; then
+		for key in "${keys[@]}"; do [[ ${given,,} == "$key" ]] && { printf -v "$variable" '%s' "$key"; return; }; done
+		die "'$given' isn't one of: ${keys[*]} ($question)"
+	fi
+	if ((assume_yes)); then printf -v "$variable" '%s' "$default"; return; fi
+	say ""
+	say "$question"
+	for i in "${!options[@]}"; do say "  $((i + 1))) ${keys[i]}: ${options[i]#*|}"; done
+	while :; do
+		printf '  Choice [%s]: ' "$default" >&2
+		answer=$(read_answer) || exit 2
+		answer=${answer:-$default}
+		answer=${answer,,}
+		if [[ $answer =~ ^[0-9]+$ ]] && ((answer >= 1 && answer <= ${#keys[@]})); then answer=${keys[answer - 1]}; fi
+		for key in "${keys[@]}"; do [[ $answer == "$key" ]] && { printf -v "$variable" '%s' "$key"; return; }; done
+		say "  Type a number from 1 to ${#keys[@]}, or one of: ${keys[*]}"
+	done
+}
+
+# ask_text VARIABLE "Question" default validator
+ask_text() {
+	local variable=$1 question=$2 default=$3 validator=$4 answer result
+	local given=${!variable}
+	if [[ -n $given ]]; then
+		result=$("$validator" "$given") || die "$question: $result"
+		printf -v "$variable" '%s' "$result"
+		return
+	fi
+	if ((assume_yes)); then
+		result=$("$validator" "$default") || die "$question: $result"
+		printf -v "$variable" '%s' "$result"
+		return
+	fi
+	while :; do
+		if [[ -n $default ]]; then printf '%s [%s]: ' "$question" "$default" >&2; else printf '%s: ' "$question" >&2; fi
+		answer=$(read_answer) || exit 2
+		answer=${answer:-$default}
+		if result=$("$validator" "$answer"); then printf -v "$variable" '%s' "$result"; return; fi
+		say "  $result"
+	done
+}
+
+# The instance being asked about, for the checks against the others.
+validating_instance=0
+
+# The same rule as the server's ServerConfig.isPrivateHttpOrigin: http:// only on this machine or a private network.
+is_private_host() {
+	local host=$1 first second third fourth
+	case $host in localhost | *.localhost | *.local | *.home.arpa) return 0 ;; esac
+	[[ $host =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+	first=$((10#${BASH_REMATCH[1]})) second=$((10#${BASH_REMATCH[2]})) third=$((10#${BASH_REMATCH[3]})) fourth=$((10#${BASH_REMATCH[4]}))
+	((first <= 255 && second <= 255 && third <= 255 && fourth <= 255)) || return 1
+	((first == 127 || first == 10)) && return 0
+	((first == 172 && second >= 16 && second <= 31)) && return 0
+	((first == 192 && second == 168)) && return 0
+	((first == 100 && second >= 64 && second <= 127)) && return 0
+	return 1
+}
+
+valid_url() {
+	local url host i
+	url=$(trim "${1,,}")
+	url=${url%/}
+	if [[ -z $url ]]; then echo "The URL is required, e.g. https://hiki.example.com (a DNS name pointing at this server)."; return 1; fi
+	if [[ ! $url =~ ^(https?)://([a-z0-9]([a-z0-9.-]*[a-z0-9])?)$ ]]; then
+		echo "'$1' isn't a URL Hiki takes: https:// and a host name, nothing after it (no port, path or slash), e.g. https://hiki.example.com"
+		return 1
+	fi
+	host=${BASH_REMATCH[2]}
+	if [[ $host == *..* || ($host != *.* && $host != localhost) ]]; then echo "'$host' isn't a full DNS name, e.g. hiki.example.com"; return 1; fi
+	if [[ ${BASH_REMATCH[1]} == http ]] && ! is_private_host "$host"; then
+		echo "http:// is only for this machine or a private network; a public name needs https://$host (the proxy gets the certificate)"
+		return 1
+	fi
+	for i in "${!instance_urls[@]}"; do
+		if ((i != validating_instance)) && [[ ${instance_urls[i]} == "$url" ]]; then echo "Another Hiki server here already has $url."; return 1; fi
+	done
+	echo "$url"
+}
+
+valid_name() {
+	local name i
+	name=$(trim "${1,,}")
+	name=${name#hiki-}
+	if [[ ! $name =~ ^[a-z][a-z0-9]{0,19}(-[a-z0-9]{1,20})?$ ]]; then
+		echo "Use lower-case letters and digits (a dash in between is fine), starting with a letter, e.g. team"
+		return 1
+	fi
+	for i in "${!instance_names[@]}"; do
+		if ((i != validating_instance)) && [[ ${instance_names[i]} == "$name" ]]; then echo "Another Hiki server here is already called $name."; return 1; fi
+	done
+	echo "$name"
+}
+
+valid_port() {
+	local port i
+	port=$(trim "$1")
+	if [[ ! $port =~ ^[1-9][0-9]{3,4}$ ]] || ((port < 1024 || port > 65535)); then echo "A port from 1024 to 65535, e.g. 8090"; return 1; fi
+	if ((port == 80 || port == 443)); then echo "80 and 443 belong to the reverse proxy; Hiki listens on another port, e.g. 8090"; return 1; fi
+	for i in "${!instance_ports[@]}"; do
+		if ((i != validating_instance)) && [[ ${instance_ports[i]} == "$port" ]]; then echo "Another Hiki server here already uses port $port."; return 1; fi
+	done
+	echo "$port"
+}
+
+valid_data() {
+	local path i
+	path=$(trim "$1")
+	path=${path/#\~/$HOME}
+	while [[ $path == */ && $path != / ]]; do path=${path%/}; done
+	if [[ ! $path =~ ^/[A-Za-z0-9._/-]+$ || $path == */../* || $path == */.. || $path == */./* ]]; then
+		echo "An absolute path of letters, digits, '.', '_', '-' and '/', e.g. /srv/hiki/data"
+		return 1
+	fi
+	case $path in
+		/ | /bin | /bin/* | /boot | /boot/* | /dev | /dev/* | /etc | /etc/* | /lib | /lib/* | /lib64 | /lib64/* | /proc | /proc/* | /sbin | /sbin/* | /sys | /sys/* | /usr | /usr/* | /tmp | /tmp/* | /var/tmp | /var/tmp/* | /run | /run/* | /opt/hiki | /opt/hiki/*)
+			echo "Not $path: a system directory, or one that is wiped or read-only; e.g. /srv/hiki/data"
+			return 1 ;;
+		/home | /root | /srv | /var | /var/lib | /opt | /mnt | /media)
+			echo "Not $path itself: a directory of its own inside it, e.g. $path/hiki"
+			return 1 ;;
+	esac
+	if [[ $runtime == binary ]]; then
+		case $path in
+			/home/* | /root/*)
+				echo "The binary's systemd sandbox (ProtectHome=yes) hides /home and /root; use e.g. /var/lib/hiki or /srv/hiki"
+				return 1 ;;
+		esac
+	fi
+	for i in "${!instance_data[@]}"; do
+		if ((i != validating_instance)) && [[ -n ${instance_data[i]} ]]; then
+			if [[ ${instance_data[i]} == "$path" || $path == "${instance_data[i]}"/* || ${instance_data[i]} == "$path"/* ]]; then
+				echo "Each Hiki server needs a data directory of its own ($path overlaps ${instance_data[i]})."
+				return 1
+			fi
+		fi
+	done
+	echo "$path"
+}
+
+valid_image() {
+	local name
+	name=$(trim "$1")
+	if [[ ! $name =~ ^[a-z0-9]([a-z0-9._/-]*[a-z0-9])?(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$ ]]; then
+		echo "An image name like localhost/hiki-server:latest (lower case, an optional :tag)"
+		return 1
+	fi
+	[[ $name == *:* ]] || name="$name:latest"
+	echo "$name"
+}
+
+valid_count() {
+	local count
+	count=$(trim "$1")
+	if [[ ! $count =~ ^[1-9]$ ]]; then echo "A number from 1 to 9"; return 1; fi
+	echo "$count"
+}
+
+valid_email() {
+	local address
+	address=$(trim "$1")
+	if [[ -z $address || $address == none ]]; then echo "none"; return 0; fi
+	if [[ ! $address =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then echo "An e-mail address, or none"; return 1; fi
+	echo "$address"
+}
+
+valid_yes_no() {
+	case $(trim "${1,,}") in y | yes) echo yes ;; n | no) echo no ;; *) echo "yes or no"; return 1 ;; esac
+}
+
+valid_listen() {
+	local address
+	address=$(trim "$1")
+	if [[ $address == 127.* || $address == localhost ]]; then echo "127.0.0.1"; return 0; fi
+	if [[ ! $address =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || ! is_private_host "$address"; then
+		echo "A private IPv4 address of this machine (10.x, 172.16-31.x, 192.168.x, 100.64-127.x), or 127.0.0.1. Never a public one: Hiki speaks plain http"
+		return 1
+	fi
+	echo "$address"
+}
+
+valid_proxy_address() {
+	local address bits
+	address=$(trim "$1")
+	bits=""
+	if [[ $address == */* ]]; then bits=${address#*/} address=${address%/*}; fi
+	if [[ ! $address =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || ! is_private_host "$address" || [[ $address == 127.* ]]; then
+		echo "The proxy's private IPv4 address (or a private network like 10.0.0.0/24) as Hiki sees it"
+		return 1
+	fi
+	if [[ -n $bits ]] && { [[ ! $bits =~ ^[0-9]{1,2}$ ]] || ((bits < 16 || bits > 32)); }; then echo "A network of /16 to /32"; return 1; fi
+	echo "$address${bits:+/$bits}"
+}
+
+valid_memory() {
+	local size
+	size=$(trim "${1^^}")
+	if [[ $size == NONE ]]; then echo none; return 0; fi
+	if [[ ! $size =~ ^([1-9][0-9]*)([MG])$ ]]; then echo "A size like 512M or 1G (or none)"; return 1; fi
+	if [[ ${BASH_REMATCH[2]} == M ]] && ((BASH_REMATCH[1] < 128)); then echo "At least 128M (Hiki's peak is ~200 MB)"; return 1; fi
+	echo "$size"
+}
+
+valid_quota() {
+	local quota
+	quota=$(trim "$1")
+	if [[ ! $quota =~ ^(0|[1-9][0-9]{0,6})$ ]]; then echo "Megabytes, e.g. 1000 (0 switches the default quota off)"; return 1; fi
+	echo "$quota"
+}
+
+valid_on_off() {
+	case $(trim "${1,,}") in on | yes) echo on ;; off | no) echo off ;; *) echo "on or off"; return 1 ;; esac
+}
+
+valid_file_path() {
+	local path
+	path=$(trim "$1")
+	if [[ ! $path =~ ^/[A-Za-z0-9._/@+-]+$ ]]; then echo "An absolute path, e.g. /etc/ssl/hiki/fullchain.pem"; return 1; fi
+	echo "$path"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The release archive in this directory (or this directory is an extracted release).
+
+work_directory=$(pwd -P)
+extracted_release=0
+if [[ -n $archive ]]; then
+	[[ -f $archive ]] || die "no archive at $archive"
+	archive_directory=$(cd "$(dirname "$archive")" && pwd -P)
+	archive=$(basename "$archive")
+else
+	archive_directory=$work_directory
+	archives=()
+	for candidate in "$work_directory"/hiki-server-*-linux-x64.tar.gz; do [[ -f $candidate ]] && archives+=("${candidate##*/}"); done
+	if ((${#archives[@]} == 1)); then
+		archive=${archives[0]}
+	elif ((${#archives[@]} > 1)); then
+		archive_options=()
+		for candidate in "${archives[@]}"; do archive_options+=("$candidate|"); done
+		latest_archive=$(printf '%s\n' "${archives[@]}" | sort -V | tail -1)
+		ask_choice archive "Which release archive?" "$latest_archive" "${archive_options[@]}"
+	elif [[ -x $work_directory/hiki-server && -f $work_directory/Dockerfile ]]; then
+		extracted_release=1
+	else
+		die "no hiki-server-<version>-linux-x64.tar.gz in $work_directory: run hiki-setup next to the release archive (or pass --archive FILE)"
+	fi
+fi
+if ((extracted_release)); then
+	release_version=$("$work_directory/hiki-server" --version 2>/dev/null | grep -o '[0-9][0-9A-Za-z.+-]*' | head -1 || true)
+	release_version=${release_version:-unknown}
+else
+	[[ $archive =~ ^hiki-server-(.+)-linux-x64\.tar\.gz$ ]] || die "'$archive' isn't named hiki-server-<version>-linux-x64.tar.gz"
+	release_version=${BASH_REMATCH[1]}
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------
+# What this machine has (read only): defaults and notes.
+
+has_command() { command -v "$1" >/dev/null 2>&1; }
+current_user=$(id -un)
+home_directory=${HOME:-/root}
+selinux_detected=no
+[[ -r /sys/fs/selinux/enforce ]] && selinux_detected=yes
+
+if has_command podman; then default_runtime=podman
+elif has_command docker; then default_runtime=docker
+else default_runtime=binary
+fi
+
+say "Hiki deploy configurator: release $release_version${archive:+ ($archive)}"
+say "It writes files into a new folder here and prints what to run; it changes nothing on this machine."
+
+ask_choice runtime "How should Hiki run?" "$default_runtime" \
+	"podman|containers with Podman (recommended: a uid range of its own per container)" \
+	"docker|containers with Docker" \
+	"binary|the plain binary under systemd (lightest, the tightest sandbox; no container runtime)"
+
+case $runtime in
+	podman)
+		ask_choice method "Podman: as a Quadlet systemd unit or with compose?" quadlet \
+			"quadlet|a systemd service (recommended: UserNS=auto, starts at boot)" \
+			"compose|podman compose (needs docker-compose or podman-compose)"
+		ask_choice rootmode "Podman: as root or as your user?" rootful \
+			"rootful|as root (the usual server setup; sudo for the commands)" \
+			"rootless|as your user ($current_user; nothing runs as root)" ;;
+	docker)
+		[[ -z $method || ${method,,} == compose ]] || die "with Docker only --method compose (Quadlet is Podman's)"
+		method=compose
+		[[ $rootmode != rootless ]] || die "--rootless is for Podman (rootless Docker isn't covered; use --runtime podman --rootless)"
+		rootmode=rootful ;;
+	binary)
+		[[ -z $method ]] || die "--method is for containers; the binary runs as a systemd service"
+		[[ $rootmode != rootless ]] || die "--rootless is for Podman; the binary runs as its own system user under systemd"
+		method=systemd rootmode=rootful ;;
+esac
+
+ask_choice proxy "Which reverse proxy in front (it terminates TLS and gets the certificate)?" caddy \
+	"caddy|Caddy (recommended: certificates, redirects and WebSockets with no extra settings)" \
+	"nginx|nginx (with certbot for the certificate)" \
+	"traefik|Traefik (file provider, Let's Encrypt)" \
+	"apache|Apache httpd (with certbot for the certificate)" \
+	"none|I'll configure my own (what it needs is printed)"
+
+container=0
+[[ $runtime != binary ]] && container=1
+rootless=0
+[[ $rootmode == rootless ]] && rootless=1
+
+# How many Hiki servers: one per URL, each with its own data. Given --url options decide it.
+instance_count=${#instance_urls[@]}
+if ((instance_count == 0)); then
+	instance_count_answer=""
+	if ((!assume_yes)); then
+		say ""
+		say "One Hiki server has exactly one URL. More than one URL means more than one server, each with its own data."
+	fi
+	ask_text instance_count_answer "How many Hiki servers?" 1 valid_count
+	instance_count=$instance_count_answer
+	for ((i = 0; i < instance_count; i++)); do new_instance; done
+fi
+
+default_data_for() {
+	local unit=$1
+	if [[ $runtime == binary ]]; then echo "/var/lib/$unit"
+	elif ((rootless)); then echo "$home_directory/$unit-data"
+	else echo "/srv/$unit/data"
+	fi
+}
+
+unit_of() { [[ -z $1 || $1 == hiki ]] && echo hiki || echo "hiki-$1"; }
+
+for ((i = 0; i < instance_count; i++)); do
+	validating_instance=$i
+	if ((instance_count > 1)) && ((!assume_yes)); then say ""; say "Hiki server $((i + 1)) of $instance_count:"; elif ((!assume_yes)); then say ""; fi
+	ask_text "instance_urls[$i]" "  Public URL (https://name.example.com)" "" valid_url
+	if ((instance_count > 1)); then
+		suggested_name=${instance_urls[i]#*://}
+		suggested_name=${suggested_name%%.*}
+		suggested_name=$(valid_name "$suggested_name") || suggested_name="hiki$((i + 1))"
+		[[ $suggested_name == hiki ]] && suggested_name="hiki$((i + 1))"
+		ask_text "instance_names[$i]" "  Short name (units and containers are hiki-<name>)" "$suggested_name" valid_name
+	elif [[ -n ${instance_names[i]} ]]; then
+		ask_text "instance_names[$i]" "  Short name" "" valid_name
+	fi
+	unit=$(unit_of "${instance_names[i]}")
+	suggested_port=$((8090 + i))
+	while [[ " ${instance_ports[*]} " == *" $suggested_port "* ]]; do suggested_port=$((suggested_port + 1)); done
+	ask_text "instance_ports[$i]" "  Port on this machine's loopback (the proxy connects to 127.0.0.1:<port>)" "$suggested_port" valid_port
+	ask_text "instance_data[$i]" "  Data directory on this machine" "$(default_data_for "$unit")" valid_data
+done
+validating_instance=-1
+
+any_https_answer=0
+for url in "${instance_urls[@]}"; do [[ $url == https://* ]] && any_https_answer=1; done
+if ((container)); then
+	if ((!assume_yes)) && [[ -z $image ]]; then say ""; fi
+	ask_choice image_source "Where does the image come from?" registry \
+		"registry|the published image ($registry_image), updated automatically (recommended)" \
+		"build|built here from the release archive (updates by hand)"
+	if [[ $image_source == registry ]]; then
+		ask_text image "Image name" "$registry_image" valid_image
+	else
+		ask_text image "Image name to build" localhost/hiki-server:latest valid_image
+	fi
+	ask_text selinux "Relabel the data directory for SELinux (:Z)? (detected: $selinux_detected)" "$selinux_detected" valid_yes_no
+fi
+if ((!assume_yes)) && [[ -z $advanced ]]; then say ""; fi
+ask_text advanced "Advanced options? (proxy on another machine, own certificates, limits, firewall)" no valid_yes_no
+upstream_host=127.0.0.1
+if [[ $advanced == yes ]]; then
+	ask_text listen_address "  Where does the proxy reach Hiki? 127.0.0.1 (proxy on this machine) or this machine's private address" 127.0.0.1 valid_listen
+	if [[ $listen_address != 127.0.0.1 ]]; then
+		upstream_host=$listen_address
+		ask_text proxy_address "  The proxy's private address (only it may set X-Forwarded-For)" "" valid_proxy_address
+	else
+		[[ -z $proxy_address ]] || die "--proxy-address is for a proxy on another machine (with --listen)"
+	fi
+	if [[ $proxy != none ]] && ((any_https_answer)); then
+		ask_choice tls_mode "  TLS certificates:" acme \
+			"acme|the proxy gets them from Let's Encrypt (renewed by itself)" \
+			"existing|certificate files I already have (a path per Hiki server)"
+		if [[ $tls_mode == existing ]]; then
+			for ((i = 0; i < instance_count; i++)); do
+				[[ ${instance_urls[i]} == https://* ]] || continue
+				ask_text "instance_certs[$i]" "  Certificate (full chain) for ${instance_urls[i]#*://}" "/etc/ssl/hiki/${instance_urls[i]#*://}/fullchain.pem" valid_file_path
+				ask_text "instance_keys[$i]" "  Its private key" "${instance_certs[i]%/*}/privkey.pem" valid_file_path
+			done
+		fi
+	fi
+	memory_default=none
+	[[ $runtime == binary ]] && memory_default=512M
+	ask_text memory_limit "  Memory limit (Hiki's peak is ~200 MB; none for no limit)" "$memory_default" valid_memory
+	ask_text storage_limits "  Storage limits (HIKI_STORAGE_LIMITS; usage is measured either way)" on valid_on_off
+	ask_text workspace_quota "  Default workspace quota in MB (HIKI_WORKSPACE_QUOTA_MB; 0 = none)" 1000 valid_quota
+	ask_choice firewall "  Firewall commands for:" auto \
+		"auto|what is installed here" "ufw|ufw (Debian, Ubuntu)" "firewalld|firewalld (Fedora, RHEL)" \
+		"nftables|nftables" "none|none (a cloud firewall, or I'll do it)"
+fi
+tls_mode=${tls_mode:-acme}
+[[ $tls_mode == acme || $tls_mode == existing ]] || die "--tls is acme or existing, not '$tls_mode'"
+if [[ -z $memory_limit ]]; then
+	if [[ $runtime == binary ]]; then memory_limit=512M; else memory_limit=none; fi
+fi
+storage_limits=${storage_limits:-on}
+workspace_quota=${workspace_quota:-1000}
+firewall=${firewall:-auto}
+if [[ $firewall == auto ]]; then
+	if has_command ufw; then firewall=ufw; elif has_command firewall-cmd; then firewall=firewalld; else firewall=nftables; fi
+fi
+remote_proxy=0
+[[ $upstream_host != 127.0.0.1 ]] && remote_proxy=1
+# The HIKI_* settings beyond the defaults, for every unit and compose file.
+extra_environment=()
+[[ $storage_limits == off ]] && extra_environment+=("HIKI_STORAGE_LIMITS=off")
+[[ $workspace_quota != 1000 ]] && extra_environment+=("HIKI_WORKSPACE_QUOTA_MB=$workspace_quota")
+# The Quadlet's network. Proxy on this host: Podman's bridge network on every version and mode, so the proxy's
+# connections arrive from a private address of it (the port is on loopback, so only this host gets there). Proxy
+# elsewhere: the proxy's own address must reach Hiki, which pasta (rootless) and the kernel's NAT (rootful bridge) keep.
+container_trusted_proxies=127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+container_network=bridge
+if ((remote_proxy)); then
+	container_trusted_proxies=$proxy_address
+	((rootless)) && container_network=pasta
+fi
+
+if [[ $proxy == traefik ]]; then
+	ask_text acme_email "E-mail for Let's Encrypt (expiry notices; none for no e-mail)" none valid_email
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The output folder: new, here (or --output). Nothing else is written anywhere.
+
+if [[ -n $output_dir ]]; then
+	[[ $output_dir == /* ]] || output_dir="$work_directory/$output_dir"
+	[[ ! -e $output_dir ]] || die "$output_dir already exists; give a new --output folder (nothing is overwritten)"
+else
+	if ((instance_count == 1)); then
+		folder_label=${instance_urls[0]#*://}
+		folder_label=${folder_label%%.*}
+	else
+		folder_label=$(date +%Y-%m-%d)
+	fi
+	output_dir="$work_directory/hiki-deploy-$folder_label"
+	suffix=2
+	while [[ -e $output_dir ]]; do output_dir="$work_directory/hiki-deploy-$folder_label-$suffix"; suffix=$((suffix + 1)); done
+fi
+mkdir -p -- "$output_dir"
+output_dir=$(cd "$output_dir" && pwd -P)
+
+units=() hosts=()
+for ((i = 0; i < instance_count; i++)); do
+	units+=("$(unit_of "${instance_names[i]}")")
+	hosts+=("${instance_urls[i]#*://}")
+done
+
+volume_options=U
+[[ $selinux == yes ]] && volume_options=U,Z
+compose_volume_suffix=""
+[[ $selinux == yes ]] && compose_volume_suffix=":Z"
+
+any_http=0 any_https=0
+for url in "${instance_urls[@]}"; do [[ $url == https://* ]] && any_https=1 || any_http=1; done
+
+# Podman's version here: Quadlet's Notify=healthy (5.0; rootless reliable from 5.2) makes the unit count as started only
+# once healthy, so podman auto-update also rolls back an update that starts but never turns healthy.
+podman_version=""
+if [[ $runtime == podman ]] && has_command podman; then
+	podman_version=$(podman --version 2>/dev/null | grep -o '[0-9]\+\.[0-9]\+' | head -1 || true)
+fi
+notify_healthy=0
+if [[ -n $podman_version ]] && ((${podman_version%%.*} > 5 || (${podman_version%%.*} == 5 && ${podman_version#*.} >= 2))); then
+	notify_healthy=1
+fi
+registry=0
+[[ $image_source == registry ]] && registry=1
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Generated files
+
+# Environment= and memory lines of a Quadlet unit, when the answers need them.
+quadlet_extras() {
+	local setting
+	for setting in "${extra_environment[@]}"; do printf 'Environment=%s\n' "$setting"; done
+	[[ $memory_limit != none ]] && printf 'PodmanArgs=--memory=%s\n' "${memory_limit,,}"
+	return 0
+}
+
+# environment: and mem_limit: of a compose service, when the answers need them.
+compose_extras() {
+	local setting
+	if ((remote_proxy)) || ((${#extra_environment[@]})); then
+		printf '    environment:\n'
+		((remote_proxy)) && printf '      HIKI_TRUSTED_PROXIES: "%s"\n' "$proxy_address"
+		for setting in "${extra_environment[@]}"; do printf '      %s: "%s"\n' "${setting%%=*}" "${setting#*=}"; done
+	fi
+	[[ $memory_limit != none ]] && printf '    mem_limit: %s\n' "${memory_limit,,}"
+	return 0
+}
+
+# Where the Quadlet's image comes from and how it is updated.
+quadlet_image_lines() {
+	printf 'Image=%s\n' "$image"
+	if ((registry)); then
+		printf '%s\n' "# podman-auto-update.timer (INSTRUCTIONS.md) pulls a new image and restarts the unit; when the restart fails," \
+			"# it goes back to the previous image." "AutoUpdate=registry"
+	else
+		printf '%s\n' "# Built on this machine from the release (INSTRUCTIONS.md, \"Updates\"); never pulled." "Pull=never"
+	fi
+}
+
+# Notify=healthy where this Podman has it (see notify_healthy), else Notify=true (Hiki's own READY, every Podman).
+quadlet_notify_lines() {
+	if ((notify_healthy)); then
+		printf '%s\n' "# Started only once the health check passes (Podman $podman_version): a new version that exits before it is" \
+			"# ready (e.g. a failed migration) or never turns healthy is rolled back by podman auto-update." "Notify=healthy"
+	else
+		printf '%s\n' "# Started only once Hiki says READY (after its migrations and pre-update backup, with the port open): a new" \
+			"# version that exits before that (e.g. a failed migration) is rolled back by podman auto-update." "Notify=true" \
+			"# Podman >= 5.2 (here: ${podman_version:-not found}): replace the line above with this one to also wait for the" \
+			"# health check. Older Podman rejects it." "#Notify=healthy"
+	fi
+}
+
+# Why the Quadlet's Network= line is what it is.
+quadlet_network_comment() {
+	if [[ $container_network == bridge && $remote_proxy == 0 ]]; then
+		printf '%s\n' "# Podman's bridge network on every Podman version: the proxy's connections arrive from a private address of it" \
+			"# (e.g. 10.88.0.x), never from the host's public one. Only this host reaches the port (loopback above), so" \
+			"# X-Forwarded-For is believed from the private ranges and the real client address reaches Hiki."
+	elif [[ $container_network == bridge ]]; then
+		printf '%s\n' "# Podman's bridge network: the kernel's NAT keeps the proxy's own address, which X-Forwarded-For is believed from."
+	else
+		printf '%s\n' "# pasta keeps the proxy's own address (Podman's bridge would replace it with its own), which X-Forwarded-For is" \
+			"# believed from."
+	fi
+}
+
+write_quadlet() {
+	local index=$1 unit=${units[$1]} file="$output_dir/${units[$1]}.container"
+	local install_path="/etc/containers/systemd/$unit.container" start="sudo systemctl" set_url_prefix="sudo "
+	if ((rootless)); then install_path="~/.config/containers/systemd/$unit.container" start="systemctl --user" set_url_prefix=""; fi
+	cat >"$file" <<EOF
+# Hiki server as a Podman Quadlet, generated by hiki-setup (docs/deploy.md "Quick start", path A). Podman >= 4.7 with
+# systemd; UserNS=auto needs a subordinate id range (INSTRUCTIONS.md).
+#   $install_path   then: $start daemon-reload && $start start $unit
+# Before the first start, store the URL once (same volume line as below):
+#   ${set_url_prefix}podman run --rm --network none --userns=auto -v ${instance_data[index]}:/data:$volume_options $image set-url ${instance_urls[index]}
+[Unit]
+Description=Hiki server ${instance_urls[index]} (container)
+
+[Container]
+ContainerName=$unit
+$(quadlet_image_lines)
+
+# Where the data lives on the host. ":U" hands it to the container's user on every start (the uid range of
+# UserNS=auto is picked per start)$( [[ $selinux == yes ]] && printf '%s' ', ":Z" relabels it for SELinux').
+Volume=${instance_data[index]}:/data:$volume_options
+
+$( ((remote_proxy)) && printf '%s' '# A private address only: the proxy on the other machine is the way in, never the open internet.' || printf '%s' "# The host's loopback only: the reverse proxy on this machine is the way in, never the open internet.")
+PublishPort=$upstream_host:${instance_ports[index]}:8090
+$(quadlet_network_comment)
+Network=$container_network
+Environment=HIKI_TRUSTED_PROXIES=$container_trusted_proxies
+$(quadlet_extras)
+# Safety: its own unprivileged uid range (no overlap with the host's users or other containers), no privilege gain
+# (setuid), no capabilities, a read-only root (a tmpfs on /tmp), user 10001 inside.
+UserNS=auto
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+HealthCmd=/opt/hiki/hiki-server healthcheck
+HealthInterval=30s
+HealthTimeout=10s
+HealthStartPeriod=15s
+HealthRetries=3
+$(quadlet_notify_lines)
+
+# Optional HIKI_* settings (docs/deploy.md §2), e.g. the limits:
+#Environment=HIKI_WORKSPACE_QUOTA_MB=1024
+
+[Service]
+Restart=always
+RestartSec=2s
+# Until READY: pulling the image on the first start, and a pre-update backup of a large data directory.
+TimeoutStartSec=900
+
+[Install]
+# Started at boot. Rootful: multi-user.target is the same here (default.target pulls it in).
+WantedBy=default.target
+EOF
+}
+
+# The compose service's image: pulled (updated with pull && up -d) or built from the Dockerfile next to compose.yaml.
+compose_image_lines() {
+	if ((registry)); then
+		printf '    image: %s\n' "$image"
+	else
+		printf '    build: .\n    image: %s\n' "$image"
+	fi
+}
+
+write_compose() {
+	local file="$output_dir/compose.yaml" i
+	cat >"$file" <<EOF
+# Hiki with $runtime compose, generated by hiki-setup (docs/deploy.md "Quick start", path B).
+$( ((registry)) && printf '%s' '# It goes in ~/hiki/compose.yaml; the image comes from the registry. INSTRUCTIONS.md has the commands and updates.' || printf '%s' '# It belongs in the extracted release next to the Dockerfile (~/hiki/compose.yaml); INSTRUCTIONS.md has the commands.')
+services:
+EOF
+	for ((i = 0; i < instance_count; i++)); do
+		cat >>"$file" <<EOF
+  # ${instance_urls[i]}
+  ${units[i]}:
+$(compose_image_lines)
+    restart: unless-stopped
+    # The host's loopback only: the reverse proxy on this machine is the way in, never the open internet.
+    ports:
+      - "$upstream_host:${instance_ports[i]}:8090"
+    # The data on the host, owned by 10001:10001 (INSTRUCTIONS.md)$( [[ $selinux == yes ]] && printf '%s' '; ":Z" relabels it for SELinux').
+    volumes:
+      - ${instance_data[i]}:/data$compose_volume_suffix
+$(compose_extras)
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # podman builds OCI images, which drop the Dockerfile's HEALTHCHECK; this one works with both.
+    healthcheck:
+      test: ["CMD", "/opt/hiki/hiki-server", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+EOF
+	done
+}
+
+# The release's hiki.service with this instance's user, data directory and port.
+write_service() {
+	local index=$1 unit=${units[$1]} data=${instance_data[$1]} port=${instance_ports[$1]}
+	local file="$output_dir/$unit.service" state_lines port_line=""
+	if [[ $data == /var/lib/* && ${data#/var/lib/} != */* ]]; then
+		state_lines="StateDirectory=${data#/var/lib/}
+StateDirectoryMode=0700"
+	else
+		state_lines="# The data directory is outside /var/lib, so it is created by hand (INSTRUCTIONS.md), not by StateDirectory=."
+	fi
+	[[ $port != 8090 ]] && port_line="Environment=HIKI_PORT=$port
+"
+	local network_lines="" allow_line="IPAddressAllow=localhost" memory_line setting
+	if ((remote_proxy)); then
+		network_lines="Environment=HIKI_HOST=$upstream_host
+Environment=HIKI_TRUSTED_PROXIES=$proxy_address
+"
+		allow_line="IPAddressAllow=localhost $proxy_address"
+	fi
+	for setting in "${extra_environment[@]}"; do network_lines+="Environment=$setting
+"; done
+	if [[ $memory_limit == none ]]; then memory_line="# No MemoryMax (hiki-setup: none)"; else memory_line="MemoryMax=$memory_limit"; fi
+	cat >"$file" <<EOF
+# /etc/systemd/system/$unit.service, generated by hiki-setup (docs/deploy.md "Quick start", path C, and §3). Expects the
+# release in /opt/hiki (hiki-server and web/ next to it) and a system user "$unit". Before the first start, store the
+# URL once:
+#   sudo install -d -o $unit -g $unit -m 0700 $data
+#   sudo -u $unit /opt/hiki/hiki-server set-url ${instance_urls[index]} --data $data
+# Optional overrides (HIKI_* variables, e.g. the limits of §2) go in /etc/hiki/$unit.env.
+[Unit]
+Description=Hiki server ${instance_urls[index]}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Started once Hiki sends READY (migrations and pre-update backup done, port open); an exit before is a failed start.
+Type=notify
+# A pre-update backup of a large data directory can take a while before READY.
+TimeoutStartSec=900
+User=$unit
+Group=$unit
+Environment=HIKI_DATA_DIR=$data
+${port_line}${network_lines}EnvironmentFile=-/etc/hiki/$unit.env
+ExecStart=/opt/hiki/hiki-server
+Restart=on-failure
+RestartSec=2s
+WorkingDirectory=$data
+$state_lines
+UMask=0077
+
+# Resource limits (A35, A37): the defaults' ceiling is ~200 MB; 512 MB leaves room.
+$memory_line
+TasksMax=256
+LimitNOFILE=4096
+
+# Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# A filtered call fails with EPERM instead of killing the server.
+SystemCallErrorNumber=EPERM
+# No outbound connections are needed (no email, no telemetry, no downloads): loopback only$( ((remote_proxy)) && printf ' and the proxy').
+IPAddressDeny=any
+$allow_line
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+write_caddy() {
+	local file="$output_dir/Caddyfile" i log_name
+	cat >"$file" <<'EOF'
+# Caddy in front of Hiki, generated by hiki-setup (docs/deploy.md §4): one site per Hiki server. Caddy gets and renews
+# the certificate, redirects http to https, passes WebSockets through and sets X-Forwarded-For to the real client
+# (reverse_proxy's default).
+
+# Custom addresses for published sites (docs/publish.md §11, deploy.md §4): the admin adds hosts in /admin → Publishing →
+# Addresses, and Caddy gets their certificates on demand after asking Hiki, which says yes only for an address that
+# is Ready (its DNS points here) and only to Caddy on this machine. Global options: this block must be the first in
+# the Caddyfile (merge it into an existing global options block).
+{
+	on_demand_tls {
+EOF
+	# One ask endpoint and one catch-all site per Caddy: custom addresses go to the first Hiki server here.
+	printf '\t\task http://%s:%s/_hiki/tls/allowed\n\t}\n}\n' "$upstream_host" "${instance_ports[0]}" >>"$file"
+	for ((i = 0; i < instance_count; i++)); do
+		log_name=${units[i]}
+		caddy_tls=""
+		if [[ $tls_mode == existing && ${instance_urls[i]} == https://* ]]; then
+			caddy_tls=$'\t'"tls ${instance_certs[i]} ${instance_keys[i]}"$'\n'
+		fi
+		cat >>"$file" <<EOF
+
+${instance_urls[i]} {
+${caddy_tls}	encode zstd gzip
+	# 16 MB for everything but a backup upload for a restore (/admin/backups/upload: HIKI_BACKUP_UPLOAD_LIMIT_MB, 4000 MB).
+	@backupUpload path /admin/backups/upload
+	@notBackupUpload not path /admin/backups/upload
+	request_body @notBackupUpload {
+		max_size 16MB
+	}
+	request_body @backupUpload {
+		max_size 4000MB
+	}
+	header -Server
+	log {
+		output file /var/log/caddy/$log_name.log
+		format filter {
+			fields {
+				# One-time tokens live in these paths (accounts.md A6), and an app-link sign-in code in /app-callback's query.
+				request>uri regexp ^(/(?:s|invite|reset|setup|join)/)[^/?]+|^(/app-callback\\?).* \${1}\${2}REDACTED
+				request>headers>Referer delete
+			}
+		}
+	}
+	reverse_proxy $upstream_host:${instance_ports[i]}
+}
+EOF
+	done
+	cat >>"$file" <<EOF
+
+# Every other host: the custom addresses (only their published sites; the app, /api and /admin are 404 there). A named
+# site above always wins over this one. Until the admin adds an address, Hiki's answer is no and no certificate is made.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	request_body {
+		max_size 16MB
+	}
+	header -Server
+	reverse_proxy $upstream_host:${instance_ports[0]}
+}
+EOF
+}
+
+write_nginx() {
+	local file="$output_dir/nginx-hiki.conf" acme_file="$output_dir/nginx-hiki-acme.conf" i host port certificate_file key_file
+	cat >"$output_dir/nginx-hiki_proxy.conf" <<'EOF'
+# /etc/nginx/hiki_proxy.conf, generated by hiki-setup (docs/deploy.md §4)
+proxy_http_version 1.1;
+proxy_set_header Host $host;                        # must equal the server's URL's host
+proxy_set_header X-Forwarded-For $remote_addr;      # replace, never $proxy_add_x_forwarded_for
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+proxy_buffering off;                                # the feed streams NDJSON; keeps proxy RAM flat
+proxy_hide_header Server;
+EOF
+	cat >"$acme_file" <<'EOF'
+# /etc/nginx/conf.d/hiki.conf for the first certificate only, generated by hiki-setup: port 80 answers Let's Encrypt's
+# challenge (certbot --webroot); nginx-hiki.conf replaces it once the certificates exist.
+EOF
+	cat >"$file" <<'EOF'
+# /etc/nginx/conf.d/hiki.conf, generated by hiki-setup (docs/deploy.md §4): one server block per Hiki server.
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+# Logged URI without one-time tokens (A6) or the app-link code; $request (the raw URI) and $http_referer are never logged.
+map $request_uri $hiki_logged_uri {
+    ~^/(?<hiki_kind>s|invite|reset|setup|join)/[^/?]+(?<hiki_rest>[^?]*)  /$hiki_kind/REDACTED$hiki_rest;
+    ~^/app-callback                                                   /app-callback?REDACTED;
+    default                                                           $uri;
+}
+log_format hiki '$remote_addr [$time_local] "$request_method $hiki_logged_uri" $status $body_bytes_sent $request_time "$http_user_agent"';
+EOF
+	for ((i = 0; i < instance_count; i++)); do
+		host=${hosts[i]} port=${instance_ports[i]}
+		certificate_file=/etc/letsencrypt/live/$host/fullchain.pem key_file=/etc/letsencrypt/live/$host/privkey.pem
+		if [[ $tls_mode == existing ]]; then certificate_file=${instance_certs[i]} key_file=${instance_keys[i]}; fi
+		if [[ ${instance_urls[i]} == https://* ]]; then
+			cat >>"$acme_file" <<EOF
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $host;
+    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 404; }
+}
+EOF
+			cat >>"$file" <<EOF
+
+# ${instance_urls[i]}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $host;
+    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 301 https://\$host\$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name $host;
+
+    ssl_certificate     $certificate_file;
+    ssl_certificate_key $key_file;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+EOF
+		else
+			cat >>"$file" <<EOF
+
+# ${instance_urls[i]} (http on a private network: no TLS)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $host;
+EOF
+		fi
+		cat >>"$file" <<EOF
+
+    server_tokens off;
+    access_log /var/log/nginx/${units[i]}.access.log hiki;
+
+    client_max_body_size 16m;
+    client_header_timeout 15s;     # slow-header clients (slowloris) are dropped here
+    client_body_timeout 30s;
+    send_timeout 60s;
+    keepalive_timeout 30s;
+
+    gzip on;
+    gzip_types application/json application/x-ndjson text/css application/javascript application/wasm;
+
+    location = /admin/backups/upload {             # a backup uploaded for a restore (A33): streamed, checked by the server
+        client_max_body_size 4000m;                # = HIKI_BACKUP_UPLOAD_LIMIT_MB
+        client_body_timeout 300s;
+        proxy_request_buffering off;               # straight to the server, never a temp file in nginx
+        proxy_read_timeout 600s;                   # the server checks every database before it answers
+        proxy_pass http://$upstream_host:$port;
+        include /etc/nginx/hiki_proxy.conf;
+    }
+    location = /api/v1/sync {                      # the multiplexed WebSocket (A27)
+        proxy_pass http://$upstream_host:$port;
+        include /etc/nginx/hiki_proxy.conf;
+        proxy_read_timeout 90s;                    # > the server's 60 s ping timeout
+        proxy_send_timeout 90s;
+    }
+    location / {
+        proxy_pass http://$upstream_host:$port;
+        include /etc/nginx/hiki_proxy.conf;
+    }
+}
+EOF
+	done
+}
+
+write_apache() {
+	local file="$output_dir/apache-hiki.conf" acme_file="$output_dir/apache-hiki-acme.conf" i host port certificate_file key_file
+	cat >"$acme_file" <<'EOF'
+# Apache httpd, for the first certificate only, generated by hiki-setup: port 80 answers Let's Encrypt's challenge
+# (certbot --webroot); apache-hiki.conf replaces it once the certificates exist.
+EOF
+	cat >"$file" <<'EOF'
+# Apache httpd 2.4.47+ in front of Hiki, generated by hiki-setup: one pair of virtual hosts per Hiki server.
+# Modules: ssl, proxy, proxy_http, proxy_wstunnel, headers. Hiki sends Strict-Transport-Security itself: don't add it.
+#
+# The access log leaves the path out: one-time tokens live in /s/, /invite/, /join/, /reset/ and /setup/ paths (accounts.md A6)
+# and Apache can't redact part of one. The Referer isn't logged either.
+LogFormat "%h %t \"%m\" %>s %b %D \"%{User-agent}i\"" hiki
+EOF
+	for ((i = 0; i < instance_count; i++)); do
+		host=${hosts[i]} port=${instance_ports[i]}
+		certificate_file=/etc/letsencrypt/live/$host/fullchain.pem key_file=/etc/letsencrypt/live/$host/privkey.pem
+		if [[ $tls_mode == existing ]]; then certificate_file=${instance_certs[i]} key_file=${instance_keys[i]}; fi
+		if [[ ${instance_urls[i]} == https://* ]]; then
+			cat >>"$acme_file" <<EOF
+
+<VirtualHost *:80>
+    ServerName $host
+    Alias /.well-known/acme-challenge/ /var/www/letsencrypt/.well-known/acme-challenge/
+    <Directory /var/www/letsencrypt>
+        Require all granted
+    </Directory>
+</VirtualHost>
+EOF
+			cat >>"$file" <<EOF
+
+# ${instance_urls[i]}
+<VirtualHost *:80>
+    ServerName $host
+    Alias /.well-known/acme-challenge/ /var/www/letsencrypt/.well-known/acme-challenge/
+    <Directory /var/www/letsencrypt>
+        Require all granted
+    </Directory>
+    RedirectMatch permanent ^/(?!\.well-known/acme-challenge/)(.*)\$ https://$host/\$1
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName $host
+    SSLEngine on
+    SSLCertificateFile    $certificate_file
+    SSLCertificateKeyFile $key_file
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLSessionTickets off
+EOF
+		else
+			cat >>"$file" <<EOF
+
+# ${instance_urls[i]} (http on a private network: no TLS)
+<VirtualHost *:80>
+    ServerName $host
+EOF
+		fi
+		cat >>"$file" <<EOF
+
+    CustomLog \${APACHE_LOG_DIR}/${units[i]}.access.log hiki
+    ProxyPreserveHost On                           # the Host must equal the server's URL's host
+    ProxyRequests Off
+    RequestHeader unset X-Forwarded-For early      # a client's own value is dropped; mod_proxy adds the real address
+    RequestHeader set X-Forwarded-Proto "$( [[ ${instance_urls[i]} == https://* ]] && echo https || echo http )"
+    LimitRequestBody 16777216                      # 16 MB
+    ProxyTimeout 600                               # a restore checks every database before it answers
+
+    <Location "/admin/backups/upload">             # a backup uploaded for a restore (A33): the server checks the size
+        LimitRequestBody 0
+    </Location>
+
+    ProxyPass        /api/v1/sync http://$upstream_host:$port/api/v1/sync upgrade=websocket
+    ProxyPassReverse /api/v1/sync http://$upstream_host:$port/api/v1/sync
+    ProxyPass        / http://$upstream_host:$port/
+    ProxyPassReverse / http://$upstream_host:$port/
+</VirtualHost>
+EOF
+	done
+	# Apache doesn't accept comments after a directive on the same line: move them to their own line.
+	local cleaned
+	cleaned=$(sed -E 's/^([[:space:]]*)([A-Za-z<][^#]*[^#[:space:]])[[:space:]]+# (.*)$/\1# \3\n\1\2/' "$file")
+	printf '%s\n' "$cleaned" >"$file"
+}
+
+write_traefik() {
+	local file="$output_dir/traefik-hiki.yml" static_file="$output_dir/traefik.yml" i router entrypoint
+	cat >"$static_file" <<EOF
+# Traefik's static configuration (/etc/traefik/traefik.yml), generated by hiki-setup. Only if Traefik has none yet;
+# else merge the entry points, the certificate resolver and the file provider into yours.
+# Traefik must run on the host's network (the binary, or a container with network_mode: host): Hiki listens on the
+# host's 127.0.0.1 only.
+entryPoints:
+  web:
+    address: ":80"
+EOF
+	if ((any_https)); then
+		# Port 80 redirects everything to https, unless an http:// Hiki server is served on it (then per router).
+		if ((!any_http)); then
+			cat >>"$static_file" <<EOF
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+EOF
+		fi
+		local email_line=""
+		[[ $acme_email != none ]] && email_line="      email: $acme_email"$'\n'
+		cat >>"$static_file" <<EOF
+  websecure:
+    address: ":443"
+    # A backup uploaded for a restore may take minutes to arrive (the default read timeout is 60 s). It bounds reading
+    # a request only; WebSockets stay open after the upgrade.
+    transport:
+      respondingTimeouts:
+        readTimeout: 600s
+EOF
+		[[ $tls_mode == acme ]] && cat >>"$static_file" <<EOF
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+${email_line}      storage: /var/lib/traefik/acme.json
+      httpChallenge:
+        entryPoint: web
+EOF
+	fi
+	cat >>"$static_file" <<'EOF'
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+# Access logs are off by default. If you turn them on, keep one-time links (/s/, /invite/, /join/, /reset/, /setup/ paths and
+# /app-callback's query) out of them:
+# accessLog:
+#   fields:
+#     names:
+#       RequestPath: drop
+#     headers:
+#       defaultMode: drop
+EOF
+	cat >"$file" <<'EOF'
+# /etc/traefik/dynamic/hiki.yml, generated by hiki-setup: one router and one service per Hiki server. Traefik passes
+# WebSockets through, keeps the Host header and replaces a client's X-Forwarded-For with the real address (it trusts
+# forwarded headers from nobody by default: keep it so). Hiki sends Strict-Transport-Security itself: don't add it.
+http:
+  routers:
+EOF
+	for ((i = 0; i < instance_count; i++)); do
+		router=${units[i]}
+		entrypoint=websecure
+		[[ ${instance_urls[i]} == http://* ]] && entrypoint=web
+		cat >>"$file" <<EOF
+    $router:
+      rule: "Host(\`${hosts[i]}\`)"
+      entryPoints: [$entrypoint]
+      service: $router
+EOF
+		if [[ $entrypoint == websecure ]]; then
+			if [[ $tls_mode == acme ]]; then printf '      tls:\n        certResolver: letsencrypt\n' >>"$file"; else printf '      tls: {}\n' >>"$file"; fi
+			if ((any_http)); then
+				# Port 80 also serves an http:// Hiki server here, so this name redirects per router.
+				cat >>"$file" <<EOF
+    $router-redirect:
+      rule: "Host(\`${hosts[i]}\`)"
+      entryPoints: [web]
+      middlewares: [hiki-to-https]
+      service: $router
+EOF
+			fi
+		fi
+	done
+	if ((any_http && any_https)); then
+		printf '  middlewares:\n    hiki-to-https:\n      redirectScheme:\n        scheme: https\n        permanent: true\n' >>"$file"
+	fi
+	printf '  services:\n' >>"$file"
+	for ((i = 0; i < instance_count; i++)); do
+		cat >>"$file" <<EOF
+    ${units[i]}:
+      loadBalancer:
+        servers:
+          - url: "http://$upstream_host:${instance_ports[i]}"
+EOF
+	done
+	if [[ $tls_mode == existing ]] && ((any_https)); then
+		printf 'tls:\n  certificates:\n' >>"$file"
+		for ((i = 0; i < instance_count; i++)); do
+			[[ ${instance_urls[i]} == https://* ]] || continue
+			printf '    - certFile: %s\n      keyFile: %s\n' "${instance_certs[i]}" "${instance_keys[i]}" >>"$file"
+		done
+	fi
+}
+
+write_firewall() {
+	cat >"$output_dir/firewall.txt" <<'EOF'
+Firewall for Hiki (docs/deploy.md §5): only SSH, 80 and 443 are open. Hiki's own port listens on 127.0.0.1 only, the
+firewall is the second line. Keep SSH open before you turn a firewall on, or you lock yourself out.
+
+ufw (Debian, Ubuntu):
+  sudo ufw default deny incoming
+  sudo ufw default allow outgoing
+  sudo ufw limit 22/tcp          # better: allow 22 only from your own addresses
+  sudo ufw allow 80/tcp
+  sudo ufw allow 443/tcp
+  sudo ufw enable
+
+firewalld (Fedora, RHEL):
+  sudo firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https
+  sudo firewall-cmd --reload
+
+nftables (/etc/nftables.conf, then: sudo nft -c -f /etc/nftables.conf && sudo systemctl enable --now nftables):
+  table inet filter {
+    chain input {
+      type filter hook input priority 0; policy drop;
+      ct state established,related accept
+      iif lo accept
+      ip protocol icmp accept
+      ip6 nexthdr icmpv6 accept
+      tcp dport { 22, 80, 443 } accept
+    }
+  }
+
+Also: SSH with keys only (PasswordAuthentication no), unattended security updates for the OS (unattended-upgrades on
+Debian/Ubuntu, dnf-automatic on Fedora/RHEL).
+EOF
+}
+
+proxy_files=()
+case $runtime in
+	podman) if [[ $method == quadlet ]]; then for ((i = 0; i < instance_count; i++)); do write_quadlet "$i"; done; else write_compose; fi ;;
+	docker) write_compose ;;
+	binary) for ((i = 0; i < instance_count; i++)); do write_service "$i"; done ;;
+esac
+case $proxy in
+	caddy) write_caddy; proxy_files=(Caddyfile) ;;
+	nginx) write_nginx; proxy_files=(nginx-hiki.conf nginx-hiki_proxy.conf nginx-hiki-acme.conf) ;;
+	apache) write_apache; proxy_files=(apache-hiki.conf apache-hiki-acme.conf) ;;
+	traefik) write_traefik; proxy_files=(traefik.yml traefik-hiki.yml) ;;
+	none) ;;
+esac
+write_firewall
+
+# ---------------------------------------------------------------------------------------------------------------------
+# INSTRUCTIONS.md
+
+instructions="$output_dir/INSTRUCTIONS.md"
+: >"$instructions"
+md() { printf '%s\n' "$@" >>"$instructions"; }
+step_number=0
+step() { step_number=$((step_number + 1)); md "" "## $step_number. $1" ""; }
+code() { md "" '```sh'; printf '%s\n' "$@" >>"$instructions"; md '```' ""; }
+
+case "$runtime/$method/$rootmode" in
+	podman/quadlet/rootful) way="Podman Quadlet, rootful" ;;
+	podman/quadlet/rootless) way="Podman Quadlet, rootless (as $current_user)" ;;
+	podman/compose/rootful) way="podman compose, rootful" ;;
+	podman/compose/rootless) way="podman compose, rootless (as $current_user)" ;;
+	docker/*) way="docker compose" ;;
+	binary/*) way="the binary under systemd" ;;
+esac
+case $proxy in caddy) proxy_label=Caddy ;; nginx) proxy_label=nginx ;; traefik) proxy_label=Traefik ;; apache) proxy_label="Apache httpd" ;; none) proxy_label="your own" ;; esac
+
+sudo_word="sudo "
+((rootless)) && sudo_word=""
+if [[ $runtime == docker ]]; then compose_command="docker compose"
+elif ((rootless)); then compose_command="podman compose"
+else compose_command="sudo podman compose"
+fi
+systemctl_command="sudo systemctl"
+journal_command="sudo journalctl"
+if ((rootless)) && [[ $method == quadlet ]]; then systemctl_command="systemctl --user" journal_command="journalctl --user"; fi
+podman_command="${sudo_word}podman"
+release_directory="~/hiki"
+[[ $runtime == binary ]] && release_directory="$archive_directory/hiki-server-$release_version-linux-x64"
+((extracted_release)) && release_directory=$work_directory
+
+md "# Deploying Hiki $release_version" ""
+md "Generated by hiki-setup on $(date '+%Y-%m-%d %H:%M') in \`$work_directory\`. Run the commands below on this server," \
+	"in order; nothing has been installed or started yet. The details behind each step are in \`docs/deploy.md\` of" \
+	"the Hiki repository (the sections are named)." ""
+md "- **How it runs:** $way" "- **Reverse proxy:** $proxy_label"
+((container)) && md "- **Image:** \`$image\`"
+md "" "| Hiki server | URL | Port (127.0.0.1) | Data directory |" "|---|---|---|---|"
+for ((i = 0; i < instance_count; i++)); do
+	md "| \`${units[i]}\` | ${instance_urls[i]} | ${instance_ports[i]} | \`${instance_data[i]}\` |"
+done
+md "" "**Before you start:** a DNS record for $(printf '`%s` ' "${hosts[@]}")pointing at this server (A and/or AAAA), so the" \
+	"proxy can get the certificate."
+
+# Trade-offs and requirements the answers bring.
+notes=()
+if [[ $runtime == podman ]]; then
+	if [[ $method == quadlet ]]; then
+		if [[ -n $podman_version ]] && ((${podman_version%%.*} < 4 || (${podman_version%%.*} == 4 && ${podman_version#*.} < 7))); then
+			notes+=("**Podman $podman_version is installed; the Quadlet needs Podman ≥ 4.7** (its \`UserNS=\` option). Use \`--method compose\` or the binary (\`--runtime binary\`) instead, or update Podman.")
+		fi
+		if [[ $container_network == pasta ]] && ! has_command pasta; then
+			notes+=("**pasta isn't installed** (\`Network=pasta\` keeps the remote proxy's address): \`sudo apt install passt\` / \`sudo dnf install passt\` / \`sudo pacman -S passt\`.")
+		fi
+		if ((rootless)); then subid_owner=$current_user; else subid_owner=containers; fi
+		if ! grep -q "^$subid_owner:" /etc/subuid 2>/dev/null || ! grep -q "^$subid_owner:" /etc/subgid 2>/dev/null; then
+			if ((rootless)); then
+				notes+=("**\`UserNS=auto\` needs subordinate ids** and \`$current_user\` has no line in \`/etc/subuid\` / \`/etc/subgid\`: \`sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 $current_user\`, then \`podman system migrate\`. Don't drop \`UserNS=auto\`; add the range.")
+			else
+				notes+=("**\`UserNS=auto\` needs subordinate ids** for root: a \`containers\` line in both \`/etc/subuid\` and \`/etc/subgid\`, e.g. \`containers:2147483647:2147483648\` (\`echo containers:2147483647:2147483648 | sudo tee -a /etc/subuid /etc/subgid\`; check that the range doesn't overlap an existing line). Don't drop \`UserNS=auto\`; add the range.")
+			fi
+		fi
+	else
+		notes+=("**podman compose has no \`UserNS=auto\`**: the container runs as uid 10001 of a shared range instead of a uid range of its own. The Quadlet (\`--method quadlet\`) has it; prefer it unless you need compose.")
+		if ((rootless)); then
+			notes+=("**Start at boot:** podman has no daemon, so \`restart: unless-stopped\` only restarts after a crash. To start at boot: \`systemctl --user enable podman-restart.service\` and \`sudo loginctl enable-linger $current_user\`. The Quadlet starts at boot by itself.")
+		else
+			notes+=("**Start at boot:** podman has no daemon, so \`restart: unless-stopped\` only restarts after a crash. To start at boot: \`sudo systemctl enable podman-restart.service\`. The Quadlet starts at boot by itself.")
+		fi
+	fi
+fi
+if [[ $runtime == docker ]]; then
+	notes+=("**Docker has no per-container \`userns=auto\`** (Podman's Quadlet has it): the container's uid 10001 is uid 10001 on the host. The daemon-wide equivalent is \`\"userns-remap\": \"default\"\` in \`/etc/docker/daemon.json\` (restart docker; then \`chown\` the data directory to the remapped uid, 10001 + the start of \`dockremap\`'s range in \`/etc/subuid\`, instead of 10001). The other defaults (read-only root, no capabilities, \`no-new-privileges\`, the port on loopback only) are unchanged.")
+fi
+if ((instance_count > 1)) && [[ $runtime == binary ]]; then
+	notes+=("Each Hiki server runs as its own system user (\`${units[*]}\`) with its own data directory; they share the binary in \`/opt/hiki\`.")
+fi
+if ((any_http)); then
+	notes+=("**http:// URL:** no TLS, so sign-ins and content cross the network in clear. Only for this machine or a private network you trust (e.g. a VPN such as NetBird or Tailscale); the server refuses http:// on a public name.")
+fi
+if [[ $proxy == traefik ]]; then
+	notes+=("**Traefik** must run on the host's network (the binary, or a container with \`network_mode: host\`): Hiki listens on the host's \`127.0.0.1\` only. Traefik sets no body limit here (its buffering middleware would hold the sync streams in memory); the server enforces its own limits.")
+fi
+if ((remote_proxy)); then
+	notes+=("**The proxy is on another machine** ($proxy_address): Hiki listens on $upstream_host, a private address, and speaks **plain http** there, so the network between them must be private (a LAN you control, or a VPN such as WireGuard, NetBird or Tailscale). Hiki believes \`X-Forwarded-For\` only from $proxy_address (\`HIKI_TRUSTED_PROXIES\`); if the proxy reaches Hiki through NAT, give the address Hiki actually sees. The generated proxy configuration is for that machine.")
+	[[ $runtime == podman && $method == quadlet ]] && notes+=("With the proxy elsewhere the unit uses $( ((rootless)) && printf 'pasta' || printf "Podman's bridge network"), which hands Hiki the proxy's real source address.")
+fi
+if [[ $tls_mode == existing ]]; then
+	notes+=("**Own certificates:** the proxy reads the certificate files you gave and doesn't renew them; reload the proxy after you replace them.")
+fi
+if ((${#notes[@]})); then
+	md "" "## Read first" ""
+	for note in "${notes[@]}"; do md "- $note"; done
+fi
+
+# 1. Extract
+if ((extracted_release)); then
+	step "The release"
+	md "This folder is the extracted release (\`$work_directory\`); the commands below run in it."
+	code "cd $work_directory"
+elif ((container && registry)); then
+	if [[ $method == compose ]]; then
+		step "A folder for the compose file"
+		md "The image comes from the registry; only \`compose.yaml\` is needed (the Caddyfile and the notices are in the archive)."
+		code "mkdir -p ~/hiki && cd ~/hiki"
+	fi
+elif ((container)); then
+	step "Extract the release"
+	md "Into \`~/hiki\`: the Dockerfile builds the image from it, and stays there for updates."
+	code "cd $archive_directory" \
+		"mkdir -p ~/hiki && tar xzf $archive --strip-components=1 -C ~/hiki && cd ~/hiki"
+else
+	step "Extract the release and install the binary"
+	md "The binary and the web app go to \`/opt/hiki\`, owned by root and read-only for the service; each Hiki server runs as" \
+		"its own system user."
+	user_lines=()
+	for ((i = 0; i < instance_count; i++)); do
+		user_lines+=("sudo useradd --system --home-dir ${instance_data[i]} --shell /usr/sbin/nologin ${units[i]}")
+	done
+	code "cd $archive_directory" \
+		"tar xzf $archive && cd hiki-server-$release_version-linux-x64" \
+		"${user_lines[@]}" \
+		"sudo install -d -m 0755 /opt/hiki && sudo cp -r hiki-server web /opt/hiki/ && sudo chown -R root:root /opt/hiki"
+fi
+
+# 2. Image
+if ((container)); then
+	if [[ $method == quadlet ]] && ((registry)); then
+		step "Pull the image"
+		md "The published image of the latest stable release (it may be newer than the archive here, $release_version)."
+		code "${podman_command} pull $image"
+	elif [[ $method == quadlet ]]; then
+		step "Build the image"
+		md "From the extracted release (it pulls \`debian:stable-slim\` once; nothing is compiled)."
+		code "${podman_command} build -t $image ."
+	elif ((registry)); then
+		step "Put the compose file in place"
+		md "\`$compose_command\` pulls the image on the first run."
+		code "cp $output_dir/compose.yaml $release_directory/compose.yaml"
+	else
+		step "Put the compose file in place"
+		md "The generated \`compose.yaml\` replaces the release's copy; \`$compose_command\` builds the image from the" \
+			"Dockerfile next to it on the first run (it pulls \`debian:stable-slim\` once)."
+		code "cp $output_dir/compose.yaml $release_directory/compose.yaml"
+	fi
+fi
+
+# 3. Data directory
+step "Create the data directory"
+data_lines=()
+for ((i = 0; i < instance_count; i++)); do
+	data=${instance_data[i]}
+	if [[ $runtime == binary ]]; then
+		data_lines+=("sudo install -d -o ${units[i]} -g ${units[i]} -m 0700 $data")
+	elif [[ $method == quadlet ]]; then
+		if ((rootless)); then
+			if [[ $data == "$home_directory"/* ]]; then data_lines+=("mkdir -p -m 0700 $data")
+			else data_lines+=("sudo install -d -o $current_user -m 0700 $data")
+			fi
+		else
+			data_lines+=("sudo install -d -m 0700 $data")
+		fi
+	else
+		if ((rootless)); then
+			if [[ $data == "$home_directory"/* ]]; then data_lines+=("mkdir -p -m 0700 $data")
+			else data_lines+=("sudo install -d -o $current_user -m 0700 $data")
+			fi
+			data_lines+=("podman unshare chown 10001:10001 $data")
+		else
+			data_lines+=("sudo install -d -o 10001 -g 10001 -m 0700 $data")
+		fi
+	fi
+done
+if [[ $method == quadlet ]]; then
+	md "Empty, or an earlier Hiki data directory. No \`chown\`: \`:U\` in the unit hands it to the container's uid on every start" \
+		"(the uid range of \`UserNS=auto\` is picked per start)."
+	if ((rootless)); then md "To look inside later: \`podman unshare ls ${instance_data[0]}\`."; else md "To look inside later: \`sudo ls ${instance_data[0]}\`."; fi
+elif ((container)); then
+	md "Owned by the container's user, 10001:10001 (the image runs as that uid)."
+else
+	md "Owned by the service's user, mode 0700 (the server tightens it at every start too)."
+fi
+code "${data_lines[@]}"
+
+# 4. set-url
+step "Store the URL (once)"
+md "The URL is stored in the data directory (\`server.conf\`); later starts need no flags. A different URL later is changed" \
+	"on purpose with the same command (everyone signs in again at the new address)."
+url_lines=()
+for ((i = 0; i < instance_count; i++)); do
+	case "$runtime/$method" in
+		podman/quadlet) url_lines+=("${podman_command} run --rm --network none --userns=auto -v ${instance_data[i]}:/data:$volume_options $image set-url ${instance_urls[i]}") ;;
+		*/compose) url_lines+=("$compose_command run --rm ${units[i]} set-url ${instance_urls[i]}") ;;
+		binary/*) url_lines+=("sudo -u ${units[i]} /opt/hiki/hiki-server set-url ${instance_urls[i]} --data ${instance_data[i]}") ;;
+	esac
+done
+code "${url_lines[@]}"
+
+# 5. Start
+step "Install and start"
+install_step=$step_number
+case "$runtime/$method" in
+	podman/quadlet)
+		if ((rootless)); then
+			md "Quadlet units are enabled by their \`[Install]\` section on \`daemon-reload\` (no \`systemctl enable\`); linger starts" \
+				"them at boot without a login."
+			install_lines=("mkdir -p ~/.config/containers/systemd")
+			for unit in "${units[@]}"; do install_lines+=("cp $output_dir/$unit.container ~/.config/containers/systemd/"); done
+			install_lines+=("sudo loginctl enable-linger $current_user" "systemctl --user daemon-reload")
+			for unit in "${units[@]}"; do install_lines+=("systemctl --user start $unit"); done
+		else
+			md "Quadlet units are enabled by their \`[Install]\` section on \`daemon-reload\` (no \`systemctl enable\`)."
+			install_lines=()
+			for unit in "${units[@]}"; do install_lines+=("sudo install -m 0644 $output_dir/$unit.container /etc/containers/systemd/"); done
+			install_lines+=("sudo systemctl daemon-reload")
+			for unit in "${units[@]}"; do install_lines+=("sudo systemctl start $unit"); done
+		fi
+		if ((registry)); then
+			md "The last line turns on automatic updates (Podman's daily timer; \"Updates\" below)."
+			install_lines+=("$systemctl_command enable --now podman-auto-update.timer")
+		fi
+		md "Check them with \`/usr/lib/podman/quadlet -dryrun$( ((rootless)) && printf ' -user')\` if \`daemon-reload\` doesn't create the service."
+		code "${install_lines[@]}" ;;
+	*/compose)
+		code "$compose_command up -d" "$compose_command ps" ;;
+	binary/*)
+		md "The unit is §3's sandboxed one; extra \`HIKI_*\` settings go in \`/etc/hiki/<unit>.env\` if you need any."
+		install_lines=()
+		for unit in "${units[@]}"; do install_lines+=("sudo install -m 0644 $output_dir/$unit.service /etc/systemd/system/"); done
+		for unit in "${units[@]}"; do install_lines+=("sudo systemd-analyze verify /etc/systemd/system/$unit.service"); done
+		install_lines+=("sudo systemctl daemon-reload")
+		for unit in "${units[@]}"; do install_lines+=("sudo systemctl enable --now $unit"); done
+		code "${install_lines[@]}"
+		md "On the first start, check \`sudo journalctl -u ${units[0]}\` for \`EPERM\` errors (§3)." ;;
+esac
+
+# 6. Firewall (before the proxy: the certificate needs 80 and 443 reachable)
+step "Firewall: only SSH, 80 and 443"
+if ((remote_proxy)); then
+	md "On the proxy's machine: SSH, 80 and 443. On this one: SSH, and Hiki's port$( ((instance_count > 1)) && printf 's') from the proxy" \
+		"($proxy_address) only; Hiki speaks plain http there. \`firewall.txt\` has ufw, firewalld and nftables. Keep SSH open" \
+		"first, or you lock yourself out."
+else
+	md "Hiki's port is on 127.0.0.1 only; the firewall is the second line, and the proxy needs 80 and 443 open to get its" \
+		"certificate. \`firewall.txt\` has ufw, firewalld and nftables. Keep SSH open first, or you lock yourself out."
+fi
+firewall_lines=()
+case $firewall in
+	ufw)
+		firewall_lines=("sudo ufw default deny incoming" "sudo ufw limit 22/tcp")
+		if ((remote_proxy)); then
+			for port in "${instance_ports[@]}"; do firewall_lines+=("sudo ufw allow from $proxy_address to any port $port proto tcp"); done
+		else
+			firewall_lines+=("sudo ufw allow 80/tcp" "sudo ufw allow 443/tcp")
+		fi
+		firewall_lines+=("sudo ufw enable")
+		code "${firewall_lines[@]}" ;;
+	firewalld)
+		if ((remote_proxy)); then
+			firewall_lines=("sudo firewall-cmd --permanent --add-service=ssh")
+			for port in "${instance_ports[@]}"; do
+				firewall_lines+=("sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=$proxy_address port port=$port protocol=tcp accept'")
+			done
+		else
+			firewall_lines=("sudo firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https")
+		fi
+		firewall_lines+=("sudo firewall-cmd --reload")
+		code "${firewall_lines[@]}" ;;
+	nftables)
+		if ((remote_proxy)); then
+			md "The nftables rule set of \`firewall.txt\`, with \`tcp dport { 22, 80, 443 } accept\` replaced by:"
+			code "tcp dport 22 accept" "ip saddr $proxy_address tcp dport { $(IFS=,; printf '%s' "${instance_ports[*]}" | sed 's/,/, /g') } accept"
+			md "in \`/etc/nftables.conf\`, then:"
+		else
+			md "Put the nftables rule set of \`firewall.txt\` in \`/etc/nftables.conf\`, then:"
+		fi
+		code "sudo nft -c -f /etc/nftables.conf && sudo systemctl enable --now nftables && sudo nft -f /etc/nftables.conf" ;;
+	none)
+		md "You chose to handle it yourself (e.g. the provider's cloud firewall): allow only what is said above." ;;
+esac
+if [[ $runtime == docker ]]; then
+	if ((remote_proxy)); then
+		md "**Docker's own iptables rules bypass ufw and firewalld for published ports:** Hiki's port on $upstream_host is open to" \
+			"the whole private network whatever the rules above say. Restrict it in docker's \`DOCKER-USER\` chain, e.g." \
+			"\`sudo iptables -I DOCKER-USER -p tcp -d $upstream_host ! -s $proxy_address -j DROP\` (made permanent your distribution's way)."
+	else
+		md "Docker's own iptables rules bypass ufw for published ports; Hiki's is published on 127.0.0.1 only, so it stays closed."
+	fi
+fi
+
+# 7. Proxy
+step "Reverse proxy: $proxy_label"
+case $proxy in
+	caddy)
+		md "\`Caddyfile\` has one site per Hiki server (§4's full version: body limits, compression, an access log without" \
+			"one-time tokens). Caddy 2.7+ (\`sudo apt install caddy\`, \`sudo dnf install caddy\`, \`sudo pacman -S caddy\`)."
+		if [[ -s /etc/caddy/Caddyfile ]]; then
+			md "" "**This machine already has an \`/etc/caddy/Caddyfile\`: don't replace it.** Add the site blocks from \`Caddyfile\` to" \
+				"your configuration (append them, or put them in a file your Caddyfile imports)." \
+				"" "The \`on_demand_tls\` block at the top of \`Caddyfile\` is a global option (custom addresses for published sites):" \
+				"it can't go in an imported file. Put it inside the global options block at the very top of" \
+				"\`/etc/caddy/Caddyfile\` (the \`{ … }\` with no site name), or add that block there if there is none." \
+				"The last site, \`https://\`, catches every host no other site names; leave both out if you don't want custom addresses."
+			code "sudo install -d -o caddy -g caddy -m 0750 /var/log/caddy"
+		else
+			code "sudo install -m 0644 $output_dir/Caddyfile /etc/caddy/Caddyfile" \
+				"sudo install -d -o caddy -g caddy -m 0750 /var/log/caddy"
+		fi
+		md "" "Check, then load. Validate **as the \`caddy\` user**: validating opens the log files, and as root it would create" \
+			"them owned by root, which Caddy (running as \`caddy\`) then can't write (the reload fails with \"permission denied\")."
+		code "sudo -u caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile" \
+			"sudo systemctl reload caddy" ;;
+	nginx)
+		https_domains=()
+		for ((i = 0; i < instance_count; i++)); do [[ $tls_mode == acme && ${instance_urls[i]} == https://* ]] && https_domains+=("-d ${hosts[i]}"); done
+		md "nginx 1.25+. On Fedora/RHEL the same paths; on Debian/Ubuntu \`conf.d\` is read too. If the distribution's default" \
+			"site answers port 80 for every name, it stays: these server blocks match by name."
+		if ((${#https_domains[@]})); then
+			md "" "First the certificates: a port-80-only configuration answers Let's Encrypt's challenge, then the full one replaces it" \
+				"(certbot renews by itself; the hook reloads nginx)."
+			code "sudo install -d -m 0755 /var/www/letsencrypt" \
+				"sudo install -m 0644 $output_dir/nginx-hiki-acme.conf /etc/nginx/conf.d/hiki.conf" \
+				"sudo nginx -t && sudo systemctl reload nginx" \
+				"sudo certbot certonly --webroot -w /var/www/letsencrypt ${https_domains[*]} --deploy-hook 'systemctl reload nginx'"
+			md "Then the full configuration:"
+		fi
+		code "sudo install -m 0644 $output_dir/nginx-hiki_proxy.conf /etc/nginx/hiki_proxy.conf" \
+			"sudo install -m 0644 $output_dir/nginx-hiki.conf /etc/nginx/conf.d/hiki.conf" \
+			"sudo nginx -t && sudo systemctl reload nginx" ;;
+	apache)
+		https_domains=()
+		for ((i = 0; i < instance_count; i++)); do [[ $tls_mode == acme && ${instance_urls[i]} == https://* ]] && https_domains+=("-d ${hosts[i]}"); done
+		md "Apache httpd 2.4.47+ (WebSockets through \`upgrade=websocket\`). Debian/Ubuntu: \`/etc/apache2/sites-available/hiki.conf\`," \
+			"enabled with \`a2ensite\`; Fedora/RHEL (\`httpd\`, modules already on): \`/etc/httpd/conf.d/hiki.conf\` and" \
+			"\`systemctl reload httpd\`, with \`/var/log/httpd\` for \`\${APACHE_LOG_DIR}\` in \`apache-hiki.conf\`. The commands are Debian's." \
+			"Also set \`ServerTokens Prod\` (Debian: \`/etc/apache2/conf-enabled/security.conf\`)."
+		code "sudo a2enmod ssl proxy proxy_http proxy_wstunnel headers"
+		if ((${#https_domains[@]})); then
+			md "First the certificates: a port-80-only configuration answers Let's Encrypt's challenge, then the full one replaces it."
+			code "sudo install -d -m 0755 /var/www/letsencrypt" \
+				"sudo install -m 0644 $output_dir/apache-hiki-acme.conf /etc/apache2/sites-available/hiki.conf" \
+				"sudo a2ensite hiki && sudo apache2ctl configtest && sudo systemctl reload apache2" \
+				"sudo certbot certonly --webroot -w /var/www/letsencrypt ${https_domains[*]} --deploy-hook 'systemctl reload apache2'"
+			md "Then the full configuration:"
+		fi
+		code "sudo install -m 0644 $output_dir/apache-hiki.conf /etc/apache2/sites-available/hiki.conf" \
+			"sudo a2ensite hiki && sudo apache2ctl configtest && sudo systemctl reload apache2" ;;
+	traefik)
+		md "\`traefik.yml\` is a static configuration for a Traefik that has none yet (entry points 80 and 443, Let's Encrypt over" \
+			"port 80, the file provider); else merge those parts into yours. \`traefik-hiki.yml\` has one router per Hiki server."
+		code "sudo install -d -m 0755 /etc/traefik/dynamic && sudo install -d -m 0700 /var/lib/traefik" \
+			"sudo install -m 0644 $output_dir/traefik.yml /etc/traefik/traefik.yml        # only if Traefik has no static configuration yet" \
+			"sudo install -m 0644 $output_dir/traefik-hiki.yml /etc/traefik/dynamic/hiki.yml" \
+			"sudo systemctl restart traefik" ;;
+	none)
+		md "Configure your proxy so that, for each Hiki server:" ""
+		for ((i = 0; i < instance_count; i++)); do md "- \`${hosts[i]}\` goes to \`http://$upstream_host:${instance_ports[i]}\`"; done
+		md "" \
+			"- **TLS** ends at the proxy (https URL), and port 80 only redirects to https." \
+			"- **The Host header** reaches Hiki unchanged (it must equal the URL's host; else \`403 forbiddenHost\`)." \
+			"- **WebSockets** on \`/api/v1/sync\` (\`Upgrade\`/\`Connection\` passed through) with a read timeout above 60 s, and" \
+			"  no response buffering (the feed streams NDJSON)." \
+			"- **X-Forwarded-For** set to the client's address, replacing (not appending to) what the client sent. Hiki believes" \
+			"  it only from $( ((container)) && [[ $method != quadlet ]] && printf 'loopback and the private networks (the image'"'"'s default)' || printf 'loopback (127.0.0.1, ::1)'); a proxy that connects from elsewhere needs \`HIKI_TRUSTED_PROXIES\`." \
+			"- **Body size:** 16 MB, except \`/admin/backups/upload\` (up to 4000 MB, streamed, not buffered)." \
+			"- **No \`Strict-Transport-Security\`** in the proxy: Hiki sends it." \
+			"- **Logs:** keep the paths \`/s/…\`, \`/invite/…\`, \`/join/…\`, \`/reset/…\`, \`/setup/…\` and \`/app-callback?…\` (one-time tokens)" \
+			"  and the Referer out of access logs, or log no path." \
+			"" "docs/deploy.md §4 has complete Caddy and nginx versions." ;;
+esac
+
+# 8. Setup link
+step "Open the setup link and create the admin"
+md "Every start prints a one-time setup link until the first admin exists (the newest one counts, hence \`tail -1\`)." \
+	"Open it **right away**: anyone who can read the log can use it."
+link_lines=()
+for unit in "${units[@]}"; do
+	case "$runtime/$method" in
+		*/compose) link_lines+=("$compose_command logs $unit | grep -o 'https\\?://[^ ]*/setup/[^ ]*' | tail -1") ;;
+		*) link_lines+=("$journal_command -u $unit | grep -o 'https\\?://[^ ]*/setup/[^ ]*' | tail -1") ;;
+	esac
+done
+code "${link_lines[@]}"
+md "The admin panel is then at $(printf '%s/admin ' "${instance_urls[@]}")(server admins only)."
+
+# 9. Check
+step "Check"
+check_lines=()
+for ((i = 0; i < instance_count; i++)); do
+	check_lines+=("curl -s ${instance_urls[i]}/api/v1/health      # \"mode\":\"hosted\"")
+done
+for port in "${instance_ports[@]}"; do check_lines+=("ss -ltn 'sport = :$port'      # $upstream_host:$port only, never 0.0.0.0"); done
+[[ $runtime == binary ]] && for unit in "${units[@]}"; do check_lines+=("systemd-analyze security $unit.service      # exposure around 1-2"); done
+code "${check_lines[@]}"
+md "The full checklist (headers, Host and Origin checks, the per-client rate limit that proves \`X-Forwarded-For\`, cookies," \
+	"tokens kept out of logs) is §9 \"Verify the deployment\"."
+
+# Admin, backups, updates
+md "" "## Admin commands" ""
+md "For scripting and recovery (§6); the admin panel needs none of them."
+case "$runtime/$method" in
+	podman/quadlet) code "${podman_command} exec ${units[0]} /opt/hiki/hiki-server admin setup-link" ;;
+	*/compose) code "$compose_command -f $release_directory/compose.yaml exec ${units[0]} /opt/hiki/hiki-server admin setup-link" ;;
+	binary/*) code "sudo -u ${units[0]} /opt/hiki/hiki-server --data ${instance_data[0]} admin setup-link" ;;
+esac
+
+md "" "## Backups" ""
+md "Built in and daily at 03:00 (§7; settings on \`/admin/backups\`), into the data directory:" \
+	"$(printf '`%s/backups` ' "${instance_data[@]}")— the same disk. **Copy them off the machine** (rsync, or download them" \
+	"from \`/admin/backups\`) and encrypt the copies (\`age\`, \`restic\`): they hold all content and the password hashes." \
+	"Keep \`server-secret.key\` (in the data directory) apart, e.g. in your password manager."
+
+md "" "## Updates" ""
+new_archive="hiki-server-<new version>-linux-x64.tar.gz"
+if ((registry)) && [[ $method == quadlet ]]; then
+	auto_update_systemctl="sudo systemctl" auto_update_podman="sudo podman"
+	((rootless)) && auto_update_systemctl="systemctl --user" auto_update_podman="podman"
+	md "Automatic (§8): \`AutoUpdate=registry\` in the unit, and Podman's timer (daily) pulls a new \`:stable\` and restarts" \
+		"the unit. Hiki makes its own backup before a schema migration and refuses to start when the migration or that backup" \
+		"fails. The timer was turned on in step $install_step; to check it or update right now:"
+	code "$auto_update_systemctl list-timers podman-auto-update.timer" \
+		"$auto_update_podman auto-update --dry-run      # what it would update" \
+		"$auto_update_podman auto-update                # update now"
+	if ((notify_healthy)); then
+		md "**Rollback:** when the restarted unit doesn't start, \`podman auto-update\` goes back to the previous image and" \
+			"restarts it. With \`Notify=healthy\` (Podman $podman_version) \"started\" means \"health check passed\", so a version" \
+			"that exits during its migration or never turns healthy is rolled back too."
+	else
+		md "**Rollback:** when the restarted unit doesn't start, \`podman auto-update\` goes back to the previous image and" \
+			"restarts it. With \`Notify=true\` \"started\" means \"Hiki said it is ready\" (after its migrations, with the port" \
+			"open), so a version that exits before that (e.g. a failed migration) is rolled back too."
+	fi
+	md "After an update: \`$journal_command -u ${units[0]} -n 20 --no-pager\`. Schema migrations are forward-only: going back" \
+		"to an older version after a newer one migrated the data needs the backup Hiki made before the migration (§7)."
+elif ((registry)); then
+	md "Make a backup first (\"Back up now\" on \`/admin/backups\`), then (§8):"
+	code "cd $release_directory && $compose_command pull && $compose_command up -d && $compose_command logs --tail 20"
+	md "To do it on a schedule without extra tools, a cron line or systemd timer running the same command (e.g. weekly) is" \
+		"enough; Hiki backs up before a schema migration and refuses to start if it fails. Pin a version instead of" \
+		"\`:stable\` (\`ghcr.io/tear4pixelation/hiki-server:<version>\`) to update only on purpose; that is also the" \
+		"rollback, as long as no newer version has migrated the data (otherwise restore the pre-update backup, §7)."
+else
+md "Make a backup first (\"Back up now\" on \`/admin/backups\`), copy the new archive next to this one, then (§8):"
+case "$runtime/$method" in
+	podman/quadlet)
+		restart_lines=()
+		for unit in "${units[@]}"; do restart_lines+=("$systemctl_command restart $unit"); done
+		code "cd $archive_directory" \
+			"rm -rf ~/hiki/web && tar xzf $new_archive --strip-components=1 -C ~/hiki" \
+			"cd ~/hiki && ${podman_command} build -t $image ." \
+			"${restart_lines[@]}" \
+			"$journal_command -u ${units[0]} -n 20 --no-pager" ;;
+	*/compose)
+		code "cd $archive_directory" \
+			"rm -rf ~/hiki/web && tar xzf $new_archive --strip-components=1 -C ~/hiki" \
+			"cp $output_dir/compose.yaml ~/hiki/compose.yaml      # the release's copy was just extracted over it" \
+			"cd ~/hiki && $compose_command up -d --build && $compose_command logs --tail 20" ;;
+	binary/*)
+		restart_lines=()
+		for unit in "${units[@]}"; do restart_lines+=("sudo systemctl restart $unit"); done
+		code "cd $archive_directory && tar xzf $new_archive && cd hiki-server-<new version>-linux-x64" \
+			"sudo install -o root -g root -m 0755 hiki-server /opt/hiki/hiki-server" \
+			"sudo rm -rf /opt/hiki/web && sudo cp -r web /opt/hiki/web" \
+			"${restart_lines[@]}" \
+			"sudo journalctl -u ${units[0]} -n 20 --no-pager" ;;
+esac
+md "A rollback is the same with the previous archive; schema migrations are forward-only, so restore the backup made" \
+	"before the update if the new version already ran."
+fi
+
+md "" "## Files in this folder" ""
+case "$runtime/$method" in
+	podman/quadlet) for unit in "${units[@]}"; do md "- \`$unit.container\`: the Quadlet unit"; done ;;
+	*/compose) md "- \`compose.yaml\`: the compose file (goes to \`$release_directory/compose.yaml\`)" ;;
+	binary/*) for unit in "${units[@]}"; do md "- \`$unit.service\`: the sandboxed systemd unit"; done ;;
+esac
+for proxy_file in "${proxy_files[@]}"; do md "- \`$proxy_file\`: $proxy_label configuration"; done
+md "- \`firewall.txt\`: ufw, firewalld and nftables" "- \`INSTRUCTIONS.md\`: this file"
+md "" "Run again with the same answers: \`./hiki-setup$(
+	printf ' --runtime %s' "$runtime"
+	[[ $runtime == podman ]] && printf ' --method %s --%s' "$method" "$rootmode"
+	printf ' --proxy %s' "$proxy"
+	for ((i = 0; i < instance_count; i++)); do
+		printf ' --url %s' "${instance_urls[i]}"
+		[[ -n ${instance_names[i]} ]] && printf ' --name %s' "${instance_names[i]}"
+		printf ' --port %s --data %s' "${instance_ports[i]}" "${instance_data[i]}"
+	done
+	((container)) && printf ' --image-source %s --image %s --selinux %s' "$image_source" "$image" "$selinux"
+	if [[ $advanced == yes ]]; then
+		((remote_proxy)) && printf ' --listen %s --proxy-address %s' "$upstream_host" "$proxy_address"
+		printf ' --tls %s --memory %s --storage-limits %s --quota %s --firewall %s' "$tls_mode" "$memory_limit" "$storage_limits" "$workspace_quota" "$firewall"
+	fi
+	[[ $proxy == traefik ]] && printf ' --acme-email %s' "$acme_email"
+) --yes\`"
+
+say ""
+cat "$instructions"
+say ""
+say "Written to $output_dir/ (INSTRUCTIONS.md and the files above). Nothing was installed or started."

@@ -1,0 +1,67 @@
+# /etc/systemd/system/hiki.service (docs/deploy.md "Quick start", path C, and §3). Expects the release in /opt/hiki
+# (hiki-server and web/ next to it) and a system user "hiki". Before the first start, store the URL once:
+#   sudo install -d -o hiki -g hiki -m 0700 /var/lib/hiki
+#   sudo -u hiki /opt/hiki/hiki-server set-url https://hiki.example.com --data /var/lib/hiki
+# Optional overrides (HIKI_* variables, e.g. the limits of §2) go in /etc/hiki/hiki.env.
+[Unit]
+Description=Hiki server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Started once Hiki sends READY (migrations and pre-update backup done, port open); an exit before is a failed start.
+Type=notify
+# A pre-update backup of a large data directory can take a while before READY.
+TimeoutStartSec=900
+User=hiki
+Group=hiki
+Environment=HIKI_DATA_DIR=/var/lib/hiki
+EnvironmentFile=-/etc/hiki/hiki.env
+ExecStart=/opt/hiki/hiki-server
+Restart=on-failure
+RestartSec=2s
+WorkingDirectory=/var/lib/hiki
+StateDirectory=hiki
+StateDirectoryMode=0700
+UMask=0077
+
+# Resource limits (A35, A37): the defaults' ceiling is ~200 MB; 512 MB leaves room.
+MemoryMax=512M
+TasksMax=256
+LimitNOFILE=4096
+
+# Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hiki
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# A filtered call fails with EPERM instead of killing the server.
+SystemCallErrorNumber=EPERM
+# No outbound connections are needed (no email, no telemetry, no downloads): loopback only.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

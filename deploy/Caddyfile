@@ -1,0 +1,33 @@
+# Caddy in front of Hiki (docs/deploy.md §4). Replace hiki.example.com with the URL you gave hiki-server.
+# Caddy gets and renews the certificate, redirects http to https, passes WebSockets through, and sets
+# X-Forwarded-For to the real client (it ignores what a client sends). Nothing else is required.
+
+# Optional: custom addresses for published sites (docs/publish.md §11, deploy.md §4). The admin adds hosts in
+# /admin → Publishing → Addresses; Caddy gets their certificates on demand after asking Hiki (200 only for Ready
+# addresses, and only from this machine). Uncomment both blocks:
+# {
+# 	on_demand_tls {
+# 		ask http://127.0.0.1:8090/_hiki/tls/allowed
+# 	}
+# }
+# https:// {
+# 	tls {
+# 		on_demand
+# 	}
+# 	reverse_proxy 127.0.0.1:8090
+# }
+
+hiki.example.com {
+	reverse_proxy 127.0.0.1:8090
+
+	# Optional. Access logs are off by default in Caddy; if you turn them on, keep one-time links out of them:
+	# log {
+	# 	output file /var/log/caddy/hiki.log
+	# 	format filter {
+	# 		fields {
+	# 			request>uri regexp ^(/(?:s|invite|reset|setup|join)/)[^/?]+|^(/app-callback\?).* ${1}${2}REDACTED
+	# 			request>headers>Referer delete
+	# 		}
+	# 	}
+	# }
+}

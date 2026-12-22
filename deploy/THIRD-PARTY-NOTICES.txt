@@ -1,0 +1,34 @@
+Hiki server release: third-party components
+
+The hiki-server binary links, statically:
+  SQLite 3.54.1                     public domain                  https://www.sqlite.org/copyright.html
+  libsodium 1.0.22                  ISC License                    https://github.com/jedisct1/libsodium/blob/master/LICENSE
+  Kotlin/Native runtime and stdlib  Apache License 2.0             https://github.com/JetBrains/kotlin
+  kotlinx.coroutines, kotlinx.serialization, kotlinx-io
+                                    Apache License 2.0             https://github.com/Kotlin
+  Ktor 3.6.1                        Apache License 2.0             https://github.com/ktorio/ktor
+  SQLDelight, SQLiter               Apache License 2.0             https://github.com/sqldelight/sqldelight
+  curl (libcurl) 8.20.0             curl License (MIT/X derivate)  https://curl.se/docs/copyright.html
+  OpenSSL 3.6.3                     Apache License 2.0             https://www.openssl.org/source/license.html
+  nghttp2 1.69.0                    MIT License                    https://github.com/nghttp2/nghttp2/blob/master/COPYING
+  latex-parser, latex-base 1.7.5    MIT License                    https://github.com/huarangmeng/latex
+  (libcurl, OpenSSL and nghttp2 as Ktor's Curl engine bundles them: the OAuth client metadata fetch. The binary links
+  the system's zlib, libz.so.1, dynamically. latex-parser is vendored in latexparser/, packages renamed to
+  io.hiki.latex; its licence is latexparser/LICENSE.)
+
+Published sites (/p/...) serve:
+  Latin Modern Math 1.959           GUST Font License 1.0          http://tug.org/fonts/licenses/GUST-FONT-LICENSE.txt
+                                    (LaTeX Project Public License 1.3c or later, text in web/fonts/LPPL-1.3c.txt)
+  (the original font in a WOFF2 container, unmodified glyphs and names; notice in web/fonts/latinmodern-math-LICENSE.txt)
+
+The server's sign-in pages and the web app (web/) include:
+  Compose Multiplatform, Skiko      Apache License 2.0             https://github.com/JetBrains/compose-multiplatform
+  SQLite (WebAssembly build)        public domain                  https://sqlite.org/wasm
+  Inter                             SIL Open Font License 1.1      https://github.com/rsms/inter
+  JetBrains Mono                    SIL Open Font License 1.1      https://github.com/JetBrains/JetBrainsMono
+  webpack runtime and bundled modules: see the *.LICENSE.txt files in web/.
+
+The container image (Dockerfile) adds Debian's stable-slim base image; its packages' licenses are in
+/usr/share/doc/*/copyright inside the image.
+
+The full license texts are at the URLs above. The Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

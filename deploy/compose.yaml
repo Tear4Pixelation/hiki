@@ -1,0 +1,40 @@
+# Hiki server with docker compose or podman compose (docs/deploy.md "Quick start", path B). The image comes from the
+# registry; this file can live in any directory (e.g. ~/hiki).
+#
+#   mkdir data && sudo chown 10001:10001 data                       # podman (rootless): podman unshare chown 10001:10001 data
+#   docker compose run --rm hiki set-url https://hiki.example.com   # once: the URL is stored in ./data/server.conf
+#   docker compose up -d
+#   docker compose logs hiki                                        # copy the one-time setup link
+#
+# Then point Caddy at 127.0.0.1:8090 (Caddyfile in the release archive).
+#
+# Updates (docs/deploy.md §8): docker compose pull && docker compose up -d
+# To build the image yourself instead, next to the Dockerfile of the extracted release: replace the image: line with
+# "build: ." and "image: localhost/hiki-server:latest", then update with docker compose up -d --build.
+services:
+  hiki:
+    image: ghcr.io/tear4pixelation/hiki-server:stable
+    restart: unless-stopped
+    # The host's loopback only: the reverse proxy on this machine is the way in, never the open internet.
+    ports:
+      - "127.0.0.1:8090:8090"
+    # Where the data lives on the host: change the path before ":/data" (e.g. /srv/hiki/data), owned by 10001:10001.
+    # SELinux hosts (Fedora, RHEL): add ":Z", e.g. /srv/hiki/data:/data:Z
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Docker has no per-container userns=auto (hiki.container, the Podman Quadlet, has it); the equivalent is the
+    # optional daemon-wide "userns-remap": "default" in /etc/docker/daemon.json (then chown data to the remapped uid).
+    # podman builds OCI images, which drop the Dockerfile's HEALTHCHECK; this one works with both.
+    healthcheck:
+      test: ["CMD", "/opt/hiki/hiki-server", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3

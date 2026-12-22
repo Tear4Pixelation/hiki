@@ -1,0 +1,132 @@
+{
+  "comment": "The app's text fonts (ui-settings.md §2.1.1). build-fonts.py downloads each approved source (pinned: a google/fonts commit and git blob SHA-1, or a URL and SHA-256), verifies it, pins the unused variation axes, subsets it and writes the app's resource. A family with approved=false is skipped (not downloaded): approving one is flipping that flag, then running the script and setting `bundled = true` in the app's FontRegistry.kt. All SIL OFL 1.1.",
+  "googleFontsCommit": "6ebe737e44fd64ee736bbc6feed6136a6dbfd222",
+  "families": [
+    {
+      "id": "inter",
+      "name": "Inter",
+      "approved": true,
+      "version": "4.1 (name table: Version 4.001;git-9221beed3)",
+      "source": {"kind": "zip", "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip", "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e", "member": "InterVariable.ttf", "licenseMember": "LICENSE.txt"},
+      "pinAxes": {"opsz": 14},
+      "outputs": {"inter_variable": null},
+      "staticInstances": {"inter-400": 400, "inter-600": 600, "inter-700": 700}
+    },
+    {
+      "id": "google-sans-flex",
+      "name": "Google Sans Flex",
+      "approved": true,
+      "version": "5.000 (name table: Version 5.000;[cedf1e9])",
+      "source": {"kind": "google-fonts", "dir": "ofl/googlesansflex", "file": "GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf", "gitSha": "1d8d8ae5a7c6d0e48312d2a0a478bad92caee73a", "licenseGitSha": "3e50f6cb72e58f01997d1e608195e8fdbc0eb8b4"},
+      "pinAxes": {"ROND": 0, "slnt": 0, "wdth": 100, "opsz": 18},
+      "outputs": {"google_sans_flex": null}
+    },
+    {
+      "id": "raleway",
+      "name": "Raleway",
+      "approved": true, "unmodified": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/raleway", "file": "Raleway[wght].ttf", "gitSha": "d81d42f537c7dc1bbde81b54e4c52a92977a8fde", "licenseGitSha": "a6b73db200c56a3b2b659f01948fd1b3baca91d5"},
+      "pinAxes": {},
+      "outputs": {"raleway": null}
+    },
+    {
+      "id": "atkinson-hyperlegible-next",
+      "name": "Atkinson Hyperlegible Next",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/atkinsonhyperlegiblenext", "file": "AtkinsonHyperlegibleNext[wght].ttf", "gitSha": "92a357554bdcca62a7e80d5e3724bf4eb8932e5e", "licenseGitSha": "88955733b80000358ef3e5521f3369b276e066a9"},
+      "pinAxes": {},
+      "outputs": {"atkinson_hyperlegible_next": null}
+    },
+    {
+      "id": "bricolage-grotesque",
+      "name": "Bricolage Grotesque",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/bricolagegrotesque", "file": "BricolageGrotesque[opsz,wdth,wght].ttf", "gitSha": "9a4ca271ff84357bb8f8830ce71b85ea3571f731", "licenseGitSha": "a397658a5c4ab27c349964553b7caca61a4346f6"},
+      "pinAxes": {"wdth": 100, "opsz": "default"},
+      "outputs": {"bricolage_grotesque": null}
+    },
+    {
+      "id": "playfair-display",
+      "name": "Playfair Display",
+      "approved": true, "unmodified": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/playfairdisplay", "file": "PlayfairDisplay[wght].ttf", "gitSha": "7a09eb71f10622fd083134ac9ed46f59b21bee18", "licenseGitSha": "13153890847ba9bde8a852596d1515261156e474"},
+      "pinAxes": {},
+      "outputs": {"playfair_display": null}
+    },
+    {
+      "id": "instrument-serif",
+      "name": "Instrument Serif",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/instrumentserif", "file": "InstrumentSerif-Regular.ttf", "gitSha": "36fac00ef9b7d523236df6536cb09c712bb2c7e4", "licenseGitSha": "669ce7917bec662fcf7244d37f49c4277f6fbd73"},
+      "pinAxes": {},
+      "outputs": {"instrument_serif": null}
+    },
+    {
+      "id": "space-grotesk",
+      "name": "Space Grotesk",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/spacegrotesk", "file": "SpaceGrotesk[wght].ttf", "gitSha": "a1b2e6c26093066510a31147e7aec9abdc8d6c5e", "licenseGitSha": "cb512b9af44ff61e75e1aad387b7424cdfab36a3"},
+      "pinAxes": {},
+      "outputs": {"space_grotesk": null}
+    },
+    {
+      "id": "funnel-display",
+      "name": "Funnel Display",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/funneldisplay", "file": "FunnelDisplay[wght].ttf", "gitSha": "0f2ba474f397e9344bd1862de389da04bd3d965e", "licenseGitSha": "a3449bfa70d1abc49d8caf09455e7cdf279782f1"},
+      "pinAxes": {},
+      "outputs": {"funnel_display": null}
+    },
+    {
+      "id": "atkinson-hyperlegible-mono",
+      "name": "Atkinson Hyperlegible Mono",
+      "approved": true,
+      "mono": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/atkinsonhyperlegiblemono", "file": "AtkinsonHyperlegibleMono[wght].ttf", "gitSha": "d5208f64392e7e15624be4afff7f1283bbaf8069", "licenseGitSha": "63eb4ba5ba8498a919c911b9cf2b3091b1447096"},
+      "pinAxes": {},
+      "outputs": {"atkinson_hyperlegible_mono": null}
+    },
+    {
+      "id": "ibm-plex-mono",
+      "name": "IBM Plex Mono",
+      "approved": true, "unmodified": true,
+      "mono": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/ibmplexmono", "files": {"IBMPlexMono-Regular.ttf": "0c9770d5183ba60dc4350d3e011b782a320761ae", "IBMPlexMono-Medium.ttf": "33c546f68b6007a45a3f10e845523abb2db25399", "IBMPlexMono-SemiBold.ttf": "8f8998a139d8f61d3b96bdd3b512fca501a1f6b9", "IBMPlexMono-Bold.ttf": "17b406d221e7f27179344707bd543fb8470728ac"}, "licenseGitSha": "c35c4c618fab33da8695177b3a6cefe0810b7b28"},
+      "pinAxes": {},
+      "outputs": {"ibm_plex_mono_regular": "IBMPlexMono-Regular.ttf", "ibm_plex_mono_medium": "IBMPlexMono-Medium.ttf", "ibm_plex_mono_semibold": "IBMPlexMono-SemiBold.ttf", "ibm_plex_mono_bold": "IBMPlexMono-Bold.ttf"}
+    },
+    {
+      "id": "noto-sans-symbols",
+      "name": "Noto Sans Symbols",
+      "comment": "Symbol fallback, not a theme font: the web registers it at startup so arrows and technical symbols (→ ⌀) the theme's fonts lack draw instead of an empty box (desktop and Android fall back to the system's fonts). Static at 400.",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/notosanssymbols", "file": "NotoSansSymbols[wght].ttf", "gitSha": "a0061bfbcbbec27bf2b280fc8c49ea42cf7cb7ab", "licenseGitSha": "7c95767f5c669c448148e7e6c8fc4ee2c85128b1"},
+      "pinAxes": {"wght": 400},
+      "ranges": [["2190", "21FF"], ["2200", "22FF"], ["2300", "23FF"]],
+      "outputs": {"noto_sans_symbols": null}
+    },
+    {
+      "id": "noto-sans-symbols-2",
+      "name": "Noto Sans Symbols 2",
+      "comment": "Symbol fallback, as Noto Sans Symbols: geometric shapes, miscellaneous symbols (⚠ in \"⚠ Conflict copy\"), dingbats, miscellaneous symbols and arrows (▸ ▾ ✓ ❤ ⭐).",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/notosanssymbols2", "file": "NotoSansSymbols2-Regular.ttf", "gitSha": "caf89dd0e60e23ac39ce18da823095959d409437", "licenseGitSha": "7c95767f5c669c448148e7e6c8fc4ee2c85128b1"},
+      "pinAxes": {},
+      "ranges": [["2190", "21FF"], ["25A0", "25FF"], ["2600", "26FF"], ["2700", "27BF"], ["2B00", "2BFF"]],
+      "outputs": {"noto_sans_symbols_2": null}
+    },
+    {
+      "id": "noto-color-emoji",
+      "name": "Noto Color Emoji",
+      "comment": "Colour emoji fallback for the web only (the wasm canvas has no system emoji font; desktop and Android use the system's). The COLRv1 outlines (glyf + COLR/CPAL) with every code point and the GSUB sequences (ZWJ, skin tones, flags); the 20 MB SVG table and the vertical metrics are dropped. WOFF2, not TTF: it is loaded as bytes (not a Compose font resource), the server sends no compression, and Skia decodes WOFF2 (Compose's own fallback fonts are WOFF2). Written to app/src/wasmJsMain/resources/fonts/, served as /fonts/noto-color-emoji.woff2, fetched only when an emoji first needs drawing (EmojiFallback.kt).",
+      "approved": true,
+      "source": {"kind": "google-fonts", "dir": "ofl/notocoloremoji", "file": "NotoColorEmoji-Regular.ttf", "gitSha": "35b58811aeb4ca6f6723d904cc0754bffa0c841d", "licenseGitSha": "9730955288e10dd1a30c23305a0c772d3407ce23"},
+      "pinAxes": {},
+      "ranges": "all",
+      "dropTables": ["SVG ", "vhea", "vmtx"],
+      "flavor": "woff2",
+      "outputDir": "web-fonts",
+      "outputs": {"noto-color-emoji": null}
+    }
+  ]
+}

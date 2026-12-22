@@ -1,0 +1,3 @@
+# The image needs only the binary and the web app; never send the data directory to the build.
+data
+*.tar.gz

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:label="Hiki"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- singleTask: the browser's io.hiki:/callback returns to the running activity (onNewIntent). -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- App sign-in through the browser (accounts.md A36): the server redirects to io.hiki:/callback?code=…&state=…
+                 PKCE keeps an intercepted code useless to anyone without this app's verifier. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- No host in io.hiki:/callback, so Android ignores path attributes; the app checks the path itself. -->
+                <data android:scheme="io.hiki" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

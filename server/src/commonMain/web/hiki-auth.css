@@ -1,0 +1,579 @@
+:root{
+  --surface:#fef7ff;--surface-bright:#fef7ff;--surface-container-lowest:#ffffff;--surface-container-low:#f7f2fa;--surface-container:#f3edf7;--surface-container-high:#ece6f0;--surface-container-highest:#e6e0e9;
+  --on-surface:#1d1b20;--on-surface-variant:#49454f;--outline:#79747e;--outline-variant:#cac4d0;
+  --primary:#6750a4;--on-primary:#fff;--primary-container:#eaddff;--on-primary-container:#4f378b;
+  --secondary:#625b71;--secondary-container:#e8def8;--on-secondary-container:#4a4458;
+  --tertiary:#7d5260;--on-tertiary:#fff;--tertiary-container:#ffd8e4;--on-tertiary-container:#633b48;
+  --error:#b3261e;--on-error:#ffffff;--error-container:#f9dedc;--on-error-container:#8c1d18;
+  --inverse-surface:#322f35;--inverse-on-surface:#f5eff7;--inverse-primary:#d0bcff;
+  --scrim:rgba(0,0,0,.32);--on-state:29,27,32;
+  --warn-container:#ffe08a;--on-warn-container:#3d2f00;
+  --ok:#2e6b30;--ok-container:#c8f0c0;--on-ok-container:#0b3a10;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --surface:#141218;--surface-bright:#3b383e;--surface-container-lowest:#0f0d13;--surface-container-low:#1d1b20;--surface-container:#211f26;--surface-container-high:#2b2930;--surface-container-highest:#36343b;
+  --on-surface:#e6e0e9;--on-surface-variant:#cac4d0;--outline:#938f99;--outline-variant:#49454f;
+  --primary:#d0bcff;--on-primary:#381e72;--primary-container:#4f378b;--on-primary-container:#eaddff;
+  --secondary:#ccc2dc;--secondary-container:#4a4458;--on-secondary-container:#e8def8;
+  --tertiary:#efb8c8;--on-tertiary:#492532;--tertiary-container:#633b48;--on-tertiary-container:#ffd8e4;
+  --error:#f2b8b5;--on-error:#601410;--error-container:#8c1d18;--on-error-container:#f9dedc;
+  --inverse-surface:#e6e0e9;--inverse-on-surface:#322f35;--inverse-primary:#6750a4;
+  --scrim:rgba(0,0,0,.5);--on-state:230,224,233;
+  --warn-container:#574500;--on-warn-container:#ffe08a;
+  --ok:#9bd795;--ok-container:#1d4f20;--on-ok-container:#c8f0c0;
+}}
+:root[data-theme="dark"]{
+  --surface:#141218;--surface-bright:#3b383e;--surface-container-lowest:#0f0d13;--surface-container-low:#1d1b20;--surface-container:#211f26;--surface-container-high:#2b2930;--surface-container-highest:#36343b;
+  --on-surface:#e6e0e9;--on-surface-variant:#cac4d0;--outline:#938f99;--outline-variant:#49454f;
+  --primary:#d0bcff;--on-primary:#381e72;--primary-container:#4f378b;--on-primary-container:#eaddff;
+  --secondary:#ccc2dc;--secondary-container:#4a4458;--on-secondary-container:#e8def8;
+  --tertiary:#efb8c8;--on-tertiary:#492532;--tertiary-container:#633b48;--on-tertiary-container:#ffd8e4;
+  --error:#f2b8b5;--on-error:#601410;--error-container:#8c1d18;--on-error-container:#f9dedc;
+  --inverse-surface:#e6e0e9;--inverse-on-surface:#322f35;--inverse-primary:#6750a4;
+  --scrim:rgba(0,0,0,.5);--on-state:230,224,233;
+  --warn-container:#574500;--on-warn-container:#ffe08a;
+  --ok:#9bd795;--ok-container:#1d4f20;--on-ok-container:#c8f0c0;
+}
+:root{
+  --fast-spatial:cubic-bezier(.42,1.67,.21,.9);--fast-spatial-duration:350ms;
+  --fast-effects:cubic-bezier(.31,.94,.34,1);--fast-effects-duration:150ms;
+  --emphasized:cubic-bezier(.2,0,0,1);
+  --elev1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);
+  --elev3:0 1px 3px rgba(0,0,0,.3),0 4px 8px 3px rgba(0,0,0,.15);
+  /* Variant A tones of ui-admin.md */
+  --window:var(--surface-container);--rail-item:var(--surface-bright);--pane:var(--surface-container-lowest);--pane-item:var(--surface-container-low);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pane:var(--surface-container-high);--pane-item:var(--surface-container-highest)}}
+:root[data-theme="dark"]{--pane:var(--surface-container-high);--pane-item:var(--surface-container-highest)}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;font-family:Inter,system-ui,sans-serif;color:var(--on-surface);-webkit-font-smoothing:antialiased}
+body{background:var(--window)}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--primary)}
+/* Icons: Material Symbols Rounded glyphs as inline SVG (the font's own outlines, instanced at the mockup's axes by
+   server/scripts/generate-auth-icons.py), in a 1 em box like the icon font's ligature glyphs. */
+.icon{font-size:20px;line-height:1;display:inline-block;width:1em;height:1em;user-select:none;flex:none}
+.icon>svg{display:block;width:1em;height:1em;fill:currentColor}
+.icon.s24{font-size:24px}
+.icon.s18{font-size:18px}
+.icon.s40{font-size:40px}
+.mono{font-family:'JetBrains Mono',monospace;font-size:12.5px}
+.state{position:relative;isolation:isolate}
+.state::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgb(var(--on-state));opacity:0;transition:opacity var(--fast-effects-duration) var(--fast-effects);pointer-events:none;z-index:-1}
+.state:hover::after{opacity:.08}.state:focus-visible::after{opacity:.10}.state:active::after{opacity:.10}
+:focus-visible{outline:3px solid var(--secondary);outline-offset:2px}
+/* ================= Shared M3 components (from admin) ================= */
+.clist{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.clist>*{border-radius:4px;transition:border-radius var(--fast-spatial-duration) var(--fast-spatial),background-color var(--fast-effects-duration) var(--fast-effects)}
+.clist>*:first-child{border-top-left-radius:16px;border-top-right-radius:16px}
+.clist>*:last-child{border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.citem{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 16px;background:var(--seg,var(--pane-item));border:0;width:100%;text-align:left;color:inherit;text-decoration:none}
+.citem.tall{min-height:72px;padding:12px 16px}
+.citem.click{cursor:pointer}
+.citem.click:hover{border-radius:12px}
+.citem .lead{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;flex:none;background:var(--primary-container);color:var(--on-primary-container);font-weight:600;font-size:15px}
+.citem .lead.sq{border-radius:12px}
+.citem .lead.t{background:var(--tertiary-container);color:var(--on-tertiary-container)}
+.citem .lead.s{background:var(--secondary-container);color:var(--on-secondary-container)}
+.citem .lead.n{background:transparent;color:var(--on-surface-variant);width:24px}
+.citem .lead.e{background:var(--error-container);color:var(--on-error-container)}
+.citem .body{flex:1;min-width:0}
+.citem .headline{font-size:16px;line-height:24px;font-weight:400;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.citem .support{font-size:14px;line-height:20px;color:var(--on-surface-variant)}
+.citem .trail{display:flex;align-items:center;gap:8px;color:var(--on-surface-variant);font-size:14px;flex:none}
+.citem .meta{font-size:12px;color:var(--on-surface-variant);text-align:right;line-height:16px}
+.tag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:8px;font-size:12px;font-weight:500;background:var(--surface-container-highest);color:var(--on-surface-variant);white-space:nowrap;flex:none}
+.tag .icon{font-size:14px}
+.tag.p{background:var(--primary-container);color:var(--on-primary-container)}
+.tag.t{background:var(--tertiary-container);color:var(--on-tertiary-container)}
+.tag.e{background:var(--error-container);color:var(--on-error-container)}
+.tag.w{background:var(--warn-container);color:var(--on-warn-container)}
+.tag.ok{background:var(--ok-container);color:var(--on-ok-container)}
+
+.btn{height:40px;padding:0 16px;border-radius:20px;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:500;line-height:20px;cursor:pointer;white-space:nowrap;text-decoration:none;transition:border-radius var(--fast-spatial-duration) var(--fast-spatial)}
+.btn:active{border-radius:8px}
+.btn.icon-lead{padding:0 16px 0 12px}
+.btn.filled{background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--secondary-container);color:var(--on-secondary-container)}
+.btn.outlined{background:transparent;border:1px solid var(--outline-variant);color:var(--on-surface-variant)}
+.btn.text{background:transparent;color:var(--primary);padding:0 12px}
+.btn.danger{background:var(--error-container);color:var(--on-error-container)}
+.btn.text.danger{background:transparent;color:var(--error)}
+.btn[disabled],.btn.disabled{opacity:.38;pointer-events:none}
+.btn.wide{width:100%}
+.ibtn{width:40px;height:40px;border-radius:20px;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--on-surface-variant);flex:none;transition:border-radius var(--fast-spatial-duration) var(--fast-spatial)}
+.ibtn:active{border-radius:12px}
+
+/* Switch: the admin switch, driven by a native checkbox so it works without script */
+.swwrap{position:relative;display:inline-flex;flex:none}
+.swwrap input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:2}
+.switch{position:relative;width:52px;height:32px;flex:none;border-radius:16px;border:2px solid var(--outline);background:var(--surface-container-highest);transition:background-color var(--fast-effects-duration) var(--fast-effects),border-color var(--fast-effects-duration)}
+.switch::before{content:"";position:absolute;top:50%;left:6px;width:16px;height:16px;border-radius:50%;background:var(--outline);transform:translateY(-50%);transition:all var(--fast-spatial-duration) var(--fast-spatial)}
+.swwrap input:checked+.switch{background:var(--primary);border-color:var(--primary)}
+.swwrap input:checked+.switch::before{left:22px;width:24px;height:24px;background:var(--on-primary)}
+.swwrap input:active+.switch::before{width:28px;height:28px;left:2px}
+.swwrap input:checked:active+.switch::before{left:20px}
+.switch .icon{position:absolute;top:50%;left:24px;transform:translateY(-50%);font-size:16px;color:var(--on-primary-container);opacity:0;z-index:1;transition:opacity var(--fast-effects-duration)}
+.swwrap input:checked+.switch .icon{opacity:1}
+.swwrap input:focus-visible+.switch{outline:3px solid var(--secondary);outline-offset:2px}
+label.citem{cursor:pointer}
+label.citem:hover{border-radius:12px}
+
+/* Checkbox (M3: 18 dp box, 2 dp border, 2 dp corners, 40 dp target) */
+.cbrow{display:flex;align-items:center;gap:4px;font-size:14px;line-height:20px;cursor:pointer;margin:8px 0 0 -11px}
+.cb{appearance:none;-webkit-appearance:none;width:40px;height:40px;margin:0;border-radius:20px;display:grid;place-items:center;cursor:pointer;flex:none;position:relative}
+.cb::before{content:"";width:14px;height:14px;border:2px solid var(--on-surface-variant);border-radius:2px}
+.cb:checked::before{background:var(--primary);border-color:var(--primary)}
+/* The check (the mockup's ::after ligature at wght 700) is an inline SVG glyph after the input, centred on the box. */
+.cbwrap{position:relative;display:inline-grid;place-items:center;flex:none}
+.cbwrap .cbcheck{position:absolute;left:12px;top:12px;font-size:16px;color:var(--on-primary);opacity:0;pointer-events:none}
+.cb:checked+.cbcheck{opacity:1}
+.cb.err::before{border-color:var(--error)}
+.cb:hover{background:rgba(var(--on-state),.08)}
+/* Linear progress indicator (M3 Expressive: 4 dp, 4 dp gap, stop indicator) — addition */
+.lpi{display:flex;gap:4px;height:4px;margin:8px 16px 0}
+.lpi .a{height:100%;border-radius:2px;background:var(--primary);transition:width var(--fast-spatial-duration) var(--fast-spatial)}
+.lpi .t{flex:1;height:100%;border-radius:2px;background:var(--secondary-container);position:relative}
+.lpi .t::after{content:"";position:absolute;right:0;top:0;width:4px;height:4px;border-radius:2px;background:var(--primary)}
+.lpi.err .a,.lpi.err .t::after{background:var(--error)}
+.lpi.err .t{background:var(--error-container)}
+/* Banners and notes */
+.banner{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:16px;background:var(--warn-container);color:var(--on-warn-container);font-size:14px;line-height:20px}
+.banner .icon{margin-top:0}
+.banner .body{flex:1}
+.banner.info{background:var(--secondary-container);color:var(--on-secondary-container)}
+.banner.err{background:var(--error-container);color:var(--on-error-container)}
+.banner.ok{background:var(--ok-container);color:var(--on-ok-container)}
+.banner .btn.text{color:inherit;margin:-10px -8px -10px 0}
+.banner.center{align-items:center}
+.stack{display:flex;flex-direction:column;gap:2px}
+.stack>*{border-radius:4px}.stack>*:first-child{border-top-left-radius:16px;border-top-right-radius:16px}.stack>*:last-child{border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.muted{color:var(--on-surface-variant)}
+.hint{font-size:12px;color:var(--on-surface-variant);line-height:16px}
+
+/* ================= Served pages ================= */
+/* Page: head (server, title, intro) and main (groups, actions); split side by side at >= 840 dp (M3 expanded) */
+.srv{min-height:100%;display:flex;justify-content:center;align-items:flex-start;padding:48px 24px;background:var(--window)}
+.sheet{width:100%;max-width:480px;--seg:var(--rail-item)}
+.sheet.wide{max-width:640px}
+/* Card (default): the admin pane tones (variant A); rows one step up, fields surfaceContainerHighest */
+.srv.card .sheet{background:var(--pane);border-radius:28px;padding:24px;--seg:var(--pane-item)}
+.side>:first-child,.mainc>:first-child,.mainc>form>:first-child{margin-top:0}
+.mainc{margin-top:24px}
+@container vp (min-width:840px){
+  .sheet.split{max-width:960px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:48px;align-items:start}
+  .sheet.split .mainc{margin-top:0}
+  .srv.card .sheet.split{padding:32px}
+}
+/* One start edge: every text sits 16 dp inside the content edge, where the text inside segments starts */
+:is(.sheet,.zr) :is(.step,.ttl,.lede,.ghead,.gintro,.gnote,.crumb),.mbody :is(.ttl,.lede,.ghead,.gintro,.gnote),.dialog.aligned :is(h2,.lede,.ghead,.gintro,.gnote){padding-left:16px;padding-right:16px}
+:is(.sheet,.zr) .bigicon,.mbody .bigicon{margin-left:16px}
+:is(.sheet,.zr) .steps{padding:0 16px}
+:is(.sheet,.zr) .cbrow{margin-left:5px}
+.form-actions>.btn.text:first-child,.mfoot>.btn.text:first-child,.inset-btn{margin-left:4px}
+
+/* Form groups: header, one intro line, then fields or rows */
+.fgroup{margin-top:24px}
+.ghead{font-size:14px;font-weight:500;line-height:20px;color:var(--on-surface-variant);margin:0;padding-bottom:6px}
+.gintro{font-size:12px;line-height:16px;color:var(--on-surface-variant);margin:-4px 0 0;padding-bottom:8px}
+.gnote{font-size:12px;line-height:16px;color:var(--on-surface-variant);padding-top:8px;margin:0}
+.gnote.err{color:var(--error)}
+.pwstatus{display:flex;align-items:center;gap:12px}
+.pwstatus .lpi{flex:0 0 96px;margin:0}
+
+/* Segmented text field: an M3 filled text field whose container takes the segment's shape — addition */
+/* M3 filled field values (m3.material.io specs): container surfaceContainerHighest, 56 dp, padding 8 top/bottom,
+   16 sides (12 on an icon's side, 16 between icon and text), indicator 1 dp onSurfaceVariant, 2 dp primary on focus */
+.sf{position:relative;overflow:hidden;background:var(--surface-container-highest);min-height:56px;display:flex;flex-direction:column;justify-content:flex-start;cursor:text}
+.sf::before{content:"";position:absolute;inset:0;background:rgb(var(--on-state));opacity:0;pointer-events:none;transition:opacity var(--fast-effects-duration) var(--fast-effects)}
+.sf:hover::before{opacity:.08}
+.sf::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--on-surface-variant);transition:height var(--fast-effects-duration) var(--fast-effects),background-color var(--fast-effects-duration)}
+.sf:hover::after{background:var(--on-surface)}
+.sf:focus-within::after{height:2px;background:var(--primary)}
+.sf input{position:relative;z-index:1;border:0;outline:0;background:transparent;width:100%;height:56px;padding:24px 16px 8px;font-size:16px;line-height:24px;color:var(--on-surface);caret-color:var(--primary)}
+.sf.err input{caret-color:var(--error)}
+.sf.trailing input{padding-right:52px}
+.sf label{position:absolute;z-index:1;left:16px;top:16px;font-size:16px;line-height:24px;color:var(--on-surface-variant);pointer-events:none;white-space:nowrap;transition:top var(--fast-effects-duration) var(--fast-effects),font-size var(--fast-effects-duration) var(--fast-effects),line-height var(--fast-effects-duration),color var(--fast-effects-duration)}
+.sf input:focus+label,.sf input:not(:placeholder-shown)+label{top:8px;font-size:12px;line-height:16px}
+.sf input:focus+label{color:var(--primary)}
+.sf input::placeholder{color:transparent}
+.sf input:focus::placeholder{color:var(--on-surface-variant)}
+.sf .tr{position:absolute;z-index:2;right:4px;top:8px}
+.sf .sup{position:relative;z-index:1;font-size:12px;line-height:16px;padding:0 16px 8px;margin-top:-4px;color:var(--error)}
+.sf.err::after,.sf.err:hover::after{background:var(--error)}
+.sf.err label,.sf.err input:focus+label{color:var(--error)}
+.sf.err .tr{color:var(--error)}
+.sf.ro input{color:var(--on-surface-variant)}
+.sf.ro{cursor:default}
+.sf.ro:hover::before{opacity:0}
+.sf.code input{font-size:22px;letter-spacing:.3em;font-variant-numeric:tabular-nums}
+
+/* Plain tooltip on a trailing info icon (M3 plain tooltip: inverse surface, 4 dp corners, 12 sp); CSS only — addition */
+.tip{position:relative;display:inline-grid}
+.tip .tt{position:absolute;right:4px;bottom:calc(100% + 4px);background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:12px;line-height:16px;padding:4px 8px;border-radius:4px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity var(--fast-effects-duration) var(--fast-effects);z-index:5}
+.tip:hover .tt,.tip:focus-within .tt{opacity:1}
+
+/* Server identity, made prominent (sign-in for an app) — addition */
+.hero{display:flex;align-items:center;gap:16px;padding:16px;border-radius:16px;background:var(--seg,var(--pane-item));margin-top:24px}
+.side .hero{margin-top:0}
+.hero .av{width:48px;height:48px;border-radius:14px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;font-weight:600;font-size:18px;flex:none}
+.hero .txt{flex:1;min-width:0}
+.hero .over{font-size:12px;line-height:16px;font-weight:500;color:var(--on-surface-variant)}
+.hero .nm{font-size:22px;line-height:28px;overflow-wrap:anywhere}
+.hero .host{font-size:14px;line-height:20px;color:var(--on-surface-variant);overflow-wrap:anywhere}
+.hero+.ttl,.hero+.step{margin-top:24px}
+.srv-foot{margin-top:24px;font-size:12px;color:var(--on-surface-variant);display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .av{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--primary-container);color:var(--on-primary-container);flex:none}
+.brand .nm{font-size:16px;line-height:24px;font-weight:500}
+.brand .host{font-size:12px;line-height:16px;color:var(--on-surface-variant)}
+.step{font-size:12px;line-height:16px;font-weight:500;color:var(--primary);margin:24px 0 4px;letter-spacing:.01em}
+.ttl{font-size:32px;line-height:40px;font-weight:600;margin:24px 0 0}
+.step+.ttl{margin-top:0}
+.lede{font-size:14px;line-height:20px;color:var(--on-surface-variant);margin:8px 0 0}
+.lede b{color:var(--on-surface);font-weight:500}
+.form-actions{display:flex;align-items:center;gap:8px;margin-top:24px}
+.form-actions .grow{flex:1}
+.sec{margin-top:28px}
+.sec-ttl{font-size:16px;line-height:24px;font-weight:600;margin:0 0 8px 4px}
+.qr-row{display:flex;gap:16px;align-items:flex-start;margin-top:0}
+.qr{flex:none;background:#fff;border-radius:16px;padding:12px;line-height:0}
+.qr svg{width:160px;height:160px}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:20px}
+.steps li{display:flex;gap:12px}
+.steps .n{width:24px;height:24px;border-radius:12px;background:var(--secondary-container);color:var(--on-secondary-container);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none}
+.copyrow{display:flex;gap:8px;align-items:center;background:var(--seg,var(--pane-item));border-radius:12px;padding:4px 4px 4px 16px;min-height:48px}
+.copyrow .mono{flex:1;overflow-wrap:anywhere;font-size:14px;user-select:all}
+.codes{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:20px}
+.codes div{background:var(--seg,var(--pane-item));padding:12px 16px;font-family:'JetBrains Mono',monospace;font-size:14px;display:flex;gap:12px;user-select:all}
+.codes div i{font-style:normal;color:var(--on-surface-variant);width:18px;text-align:right;user-select:none}
+.codes div:nth-child(1){border-top-left-radius:16px}.codes div:nth-child(2){border-top-right-radius:16px}
+.codes div:nth-last-child(2){border-bottom-left-radius:16px}.codes div:nth-last-child(1){border-bottom-right-radius:16px}
+.codes div{border-radius:4px}
+.who{display:flex;align-items:center;gap:12px;padding:8px 16px 8px 8px;border-radius:28px;background:var(--seg,var(--pane-item));margin-top:20px}
+.who .av{width:40px;height:40px;border-radius:20px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;font-weight:600}
+.who .nm{font-size:14px;font-weight:500;line-height:20px}
+.who .un{font-size:12px;color:var(--on-surface-variant);line-height:16px}
+.who .grow{flex:1;min-width:0}
+.bigicon{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--secondary-container);color:var(--on-secondary-container);margin-top:24px}
+.bigicon.ok{background:var(--ok-container);color:var(--on-ok-container)}
+.bigicon.e{background:var(--error-container);color:var(--on-error-container)}
+.bigicon+.ttl{margin-top:16px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 24px;font-size:14px;line-height:20px}
+.kv dt{color:var(--on-surface-variant)}
+.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@container vp (max-width:599px){
+  .srv{padding:16px}
+  .srv.card{padding:0;background:var(--pane)}
+  .srv.card .sheet{border-radius:0;min-height:100%;padding:16px 16px 24px}
+  .ttl{font-size:28px;line-height:36px}
+  .qr-row{flex-direction:column;align-items:stretch}
+  .codes{grid-template-columns:1fr}
+  .codes div{border-radius:4px!important}.codes div:first-child{border-radius:16px 16px 4px 4px!important}.codes div:last-child{border-radius:4px 4px 16px 16px!important}
+  .form-actions{flex-wrap:wrap}
+  .srv-foot{padding:0 16px 24px}
+}
+.tooltip{position:absolute;background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:12px;line-height:16px;padding:4px 8px;border-radius:4px;white-space:nowrap}
+.snack{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:var(--inverse-surface);color:var(--inverse-on-surface);border-radius:4px;min-height:48px;padding:4px 8px 4px 16px;display:flex;align-items:center;gap:12px;font-size:14px;box-shadow:var(--elev3);max-width:calc(100% - 32px);animation:snk 250ms var(--emphasized)}
+@keyframes snk{from{opacity:0;transform:translate(-50%,12px)}}
+.snack .btn.text{color:var(--inverse-primary)}
+/* ================= Rev 5: one fixed-width card, two connected zones ================= */
+/* Window surfaceContainer. Zones: left = pane item tone, right = pane tone (ui-admin.md variant A).
+   Shape: 28 dp outer corners (M3 extra large), 8 dp inner corners (M3 small, as the connected button group), 2 dp gap. */
+.fs{position:relative;overflow-x:clip;min-height:100%;display:flex;padding:24px;background:var(--window)}
+.zcard{margin:auto;display:grid;grid-template-columns:360px 440px;gap:2px;min-height:480px}
+.zone{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+.zl{background:var(--pane-item);border-radius:28px 8px 8px 28px}
+.zr{background:var(--pane);border-radius:8px 28px 28px 8px;--seg:var(--pane-item)}
+.fs .col{position:relative;width:100%;padding:40px 24px}
+/* One start edge: text 16 dp inside the zone's content edge, where segment content starts */
+.zl .col>*{padding-left:16px;padding-right:16px}
+.zl .ttl{margin-top:20px}
+.zl .step{margin:20px 0 0}
+.zl .step+.ttl{margin-top:4px}
+.ident{display:flex;align-items:center;gap:16px}
+.ident .av{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--primary-container);color:var(--on-primary-container);font-weight:600;font-size:18px;flex:none}
+.ident .txt{flex:1;min-width:0}
+.ident .over{font-size:12px;line-height:16px;font-weight:500;color:var(--on-surface-variant)}
+.ident .nm{font-size:22px;line-height:28px;overflow-wrap:anywhere}
+.ident .host{font-size:14px;line-height:20px;color:var(--on-surface-variant);overflow-wrap:anywhere}
+.zl .back{margin:0 0 8px -8px}
+.zr .col>:first-child,.zr .col>form>:first-child{margin-top:0}
+.zr .bigicon{margin-top:0}
+.zr .bigicon+*{margin-top:24px}
+/* Medium and compact: the zones stack, same card, inner corners top and bottom */
+@container vp (max-width:839px){
+  .zcard{grid-template-columns:minmax(0,440px);min-height:0}
+  .zl{border-radius:28px 28px 8px 8px}
+  .zr{border-radius:8px 8px 28px 28px}
+  .zl .col{padding:24px}
+}
+@container vp (max-width:599px){
+  .fs{padding:16px}
+  .zcard{width:100%;grid-template-columns:minmax(0,1fr)}
+  .fs .col{padding:24px 16px}
+  .zl .col{padding:20px 16px}
+}
+
+/* Field indicator (decided: a) — none at rest; 2 dp primary on focus, inset to the segment's straight bottom edge */
+.sf::after{left:4px;right:4px;height:2px;background:var(--primary);transform:scaleX(0);transition:transform var(--fast-spatial-duration) var(--fast-spatial)}
+.clist>.sf:last-child::after{left:16px;right:16px}
+.sf:hover::after{background:var(--primary)}
+.sf:focus-within::after{height:2px;transform:scaleX(1)}
+.sf.err::after,.sf.err:hover::after{transform:scaleX(1);background:var(--error)}
+
+/* Motion helpers */
+/* The outgoing step: out of flow, pinned to its old box (beats .fs .col{position:relative}) */
+.fs .col.anim-ghost,.anim-ghost{position:absolute;pointer-events:none;z-index:2;margin:0!important;box-sizing:border-box}
+/* Scrollbars never reserve space (ui-admin.md "Scrollbars"); the window still scrolls with the wheel and touch */
+.vp{scrollbar-width:none}
+.vp::-webkit-scrollbar{display:none}
+/* Left zone: the server identity stays at the top; the step, title and intro block is centred in the space below it */
+.zl{justify-content:stretch}
+.zl .col{flex:1;display:flex;flex-direction:column}
+.zl .hblock{flex:1;display:flex;flex-direction:column;justify-content:center;padding-top:24px}
+.zl .hblock>:first-child{margin-top:0}
+@container vp (max-width:839px){
+  .zl .hblock{flex:none;display:block;padding-top:20px}
+}
+
+/* ================= Rev 6: phone (compact, < 600 dp): one plain page, no card, no zones ================= */
+@container vp (max-width:599px){
+  .fs{padding:0;background:var(--surface)}
+  .zcard{margin:0;width:100%;display:block;gap:0;min-height:0}
+  .zl,.zr{background:transparent;border-radius:0;overflow:visible}
+  .zr{--seg:var(--surface-container)}
+  .fs .col,.zl .col{padding:0 16px}
+  .zl .col{padding-top:16px}
+  .zr .col{padding-top:24px;padding-bottom:32px}
+  .zl .hblock{padding-top:24px}
+  /* compact identity row */
+  .ident{gap:12px}
+  .ident .av{width:40px;height:40px;border-radius:12px;font-size:15px}
+  .ident .nm{font-size:16px;line-height:24px;font-weight:500}
+  .ident .host{font-size:12px;line-height:16px}
+}
+.zr .codes div{font-size:12.5px;padding:12px;gap:8px;white-space:nowrap}
+.zr .codes div i{width:14px}
+
+/* ================= Rev 7: desktop left zone — header block centred on the zone's full height ================= */
+/* The identity is out of the flow (absolute, 40 dp from the top or the bottom edge). The column has the same padding
+   at the top and bottom (40 + 64 identity + 24 gap = 128 dp), so the block's midpoint is exactly the zone's midpoint
+   and can never touch the identity. */
+@container vp (min-width:840px){
+  .zl .col{justify-content:center;padding:128px 24px}
+  .zl .idwrap{position:absolute;left:24px;right:24px;top:40px}
+  body[data-idpos="bottom"] .zl .idwrap{top:auto;bottom:40px}
+  .zl .hblock{flex:none;padding-top:0}
+}
+
+/* ================= Rev 8: identity below the content; server image; switch icon ================= */
+/* Desktop: the identity at the bottom of the left zone, 40 dp from the edge, outside the centring flow. */
+.idfoot{display:none}
+@container vp (min-width:840px){
+  .zl .idwrap{position:absolute;left:24px;right:24px;top:auto;bottom:40px}
+}
+/* Medium: the identity after the card; card and identity are centred together. */
+@container vp (max-width:839px){
+  .zl .idwrap{display:none}
+  .fs{flex-direction:column;align-items:center}
+  .zcard{margin:auto auto 0}
+  .idfoot{display:block;width:100%;max-width:440px;margin:24px auto auto;padding:0 40px}
+}
+/* Phone: the identity at the end of the page, after the form and the actions. */
+@container vp (max-width:599px){
+  .zcard{margin:0}
+  .idfoot{max-width:none;margin:0;padding:0 32px 32px}
+  .backrow{padding:0 0 0 16px}
+}
+/* Server image: the uploaded image as a square crop, initials as the fallback */
+.av.img{padding:0;overflow:hidden;background:var(--surface-container-highest)}
+.av.img img{width:100%;height:100%;object-fit:cover;object-position:50% 50%;display:block}
+.lead.img{padding:0;overflow:hidden}
+.lead.img img{width:100%;height:100%;object-fit:cover;display:block}
+.imgrow .av.big{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;background:var(--primary-container);color:var(--on-primary-container);font-weight:600;font-size:22px;flex:none}
+.imgrow .av.big.img{background:var(--surface-container-highest)}
+.imgrow .trail{gap:4px}
+.upload input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.cropbox{position:relative;line-height:0;overflow:hidden;background:var(--seg,var(--pane-item));padding:16px}
+.cropbox img{width:100%;height:auto;border-radius:8px;display:block}
+.cropbox .cropsq{position:absolute;top:16px;bottom:16px;left:50%;aspect-ratio:1;transform:translateX(-50%);border:2px solid #fff;border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.45);pointer-events:none}
+.gnote.err{display:flex;gap:6px;align-items:center}
+/* M3 switch: the check icon (16 dp) centred in the selected handle (24 dp) */
+.switch .icon{left:2px;top:2px;width:24px;height:24px;transform:none;display:grid;place-items:center;font-size:16px;line-height:16px;transition:opacity var(--fast-effects-duration) var(--fast-effects),left var(--fast-spatial-duration) var(--fast-spatial)}
+.swwrap input:checked+.switch .icon{left:22px}
+.swwrap input:active:not(:checked)+.switch .icon{left:4px}
+.swwrap input:checked:active+.switch .icon{left:22px}
+
+/* ================= Rev 10: the server identity in a container (switch "Server container", on by default) ================= */
+/* One lone segment (16 dp corners), one tone step up from what it sits on. It spans the column's content edge like any
+   segment; its avatar sits 16 dp inside, on the shared text edge. 72 dp tall everywhere (48 dp avatar + 12 dp padding). */
+:root{--id-on-zone:var(--surface-container)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--id-on-zone:var(--surface-bright)}}
+:root[data-theme="dark"]{--id-on-zone:var(--surface-bright)}
+.zl .idwrap{--idbg:var(--id-on-zone)}
+.idfoot{--idbg:var(--surface-container-high)}
+body[data-idbox="on"] .ident{background:var(--idbg);border-radius:16px;padding:12px 16px;min-height:72px;box-sizing:border-box}
+body[data-idbox="on"] .zl .col>.idwrap{padding-left:0;padding-right:0}
+body[data-idbox="on"] .hero{padding:12px 16px;min-height:72px}
+body[data-idbox="off"] .hero{background:transparent;padding:0}
+.ident.click{cursor:pointer;position:relative;isolation:isolate}
+.ident .btn.text{pointer-events:none}
+@container vp (min-width:840px){
+  /* room for a 72 dp container + 24 dp gap above the centred block, kept symmetric */
+  .zl .col{padding:136px 24px}
+}
+@container vp (max-width:839px){
+  body[data-idbox="on"] .idfoot{padding:0 24px}
+}
+@container vp (max-width:599px){
+  .idfoot{--idbg:var(--surface-container-low)}
+  body[data-idbox="on"] .idfoot{padding:0 16px 32px}
+  /* the compact identity row: same container height */
+  body[data-idbox="on"] .ident .av{width:48px;height:48px;border-radius:14px;font-size:18px}
+}
+@container vp (max-width:599px){
+  body[data-idbox="on"] .ident{gap:16px}
+  body[data-idbox="on"] .ident .nm{font-size:22px;line-height:28px;font-weight:400}
+  body[data-idbox="on"] .ident .host{font-size:14px;line-height:20px}
+}
+/* The container is an M3 three-line list item: 88 dp (48 dp avatar; overline, name, address = 64 dp + 2 × 12 dp). */
+body[data-idbox="on"] .ident,body[data-idbox="on"] .hero{min-height:88px}
+.ident .txt,.hero .txt{min-width:0}
+.ident .nm,.ident .host,.hero .nm,.hero .host{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ident .btn.text,.hero .btn.text{padding:0 8px;margin-left:-8px;margin-right:-8px}
+@container vp (min-width:840px){
+  /* symmetric room: 40 dp edge + 88 dp container + 24 dp gap */
+  .zl .col{padding:152px 24px}
+}
+
+/* ================= Rev 11: phone — the server container always visible at the bottom ================= */
+/* Phone: pinned to the bottom of the screen (sticky at the end of the page + margin-top:auto, so it is at the bottom
+   whether the page is short or long). The content above it ends before it, so the last button always scrolls into view.
+   Medium: the same sticky rule, which only bites when the container would otherwise fall off-screen. */
+@container vp (max-width:839px){
+  body[data-idbox] .idfoot{position:sticky;bottom:0;z-index:5;background:var(--window);padding-top:8px;padding-bottom:16px}
+}
+@container vp (max-width:599px){
+  body[data-idbox] .idfoot{margin-top:auto;background:var(--surface);padding:8px 16px calc(12px + env(safe-area-inset-bottom))}
+  body[data-idbox="off"] .idfoot{padding-left:32px;padding-right:32px}
+  .zr .col{padding-bottom:16px}
+}
+/* On-screen keyboard: while a field is focused and the keyboard is open, the container steps aside (fast effects). */
+/* (rev 12: the phone column stays visible above the keyboard; nothing is hidden) */
+/* ================= Rev 12: container on phone only; phone bottom column (server container + actions) ================= */
+/* Desktop and medium: the plain identity again, as approved (no container). */
+@container vp (min-width:600px){
+  body[data-idbox] .ident{background:none;padding:0;min-height:0;border-radius:0}
+  body[data-idbox] .hero{padding:16px;min-height:0}
+  body[data-idbox] .zl .col>.idwrap{padding-left:16px;padding-right:16px}
+  .pcolumn{display:none}
+}
+@container vp (min-width:840px){
+  .zl .col{padding:128px 24px}
+}
+@container vp (min-width:600px) and (max-width:839px){
+  body[data-idbox] .idfoot{padding:8px 40px 16px}
+}
+/* Phone: the bottom column (server container, then the step's actions) is pinned; only the content above it scrolls. */
+.pcolumn{display:none}
+@container vp (max-width:599px){
+  .fs{height:calc(100% - var(--kb, 0px));min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
+  .zcard{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;margin:0}
+  .zcard::-webkit-scrollbar{display:none}
+  body[data-idbox] .idfoot{display:none}
+  .pcolumn{display:block;flex:none;align-self:stretch;position:relative;z-index:5;background:var(--surface);padding:8px 16px calc(12px + env(safe-area-inset-bottom))}
+  body[data-idbox] .pcolumn .ident{background:var(--surface-container-low);border-radius:16px;padding:12px 16px;min-height:88px}
+  .pcolumn .form-actions{margin-top:12px}
+  .zr .form-actions.step-actions{display:none}
+  .zr .col{padding-bottom:24px}
+}
+
+/* ================= Served pages (not in the mockup): fonts, the frame, and the mockup's inline styles as rules ================= */
+/* Self-hosted fonts (ui-login.md "Delivery"): the app's own Inter (one variable file, every weight) and JetBrains Mono files. */
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/_hiki/fonts/inter-variable.__FONT_VERSION__.ttf) format("truetype")}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(/_hiki/fonts/jetbrains-mono-400.__FONT_VERSION__.ttf) format("truetype")}
+/* The window: the mockup's viewport (.vp, the container the layout queries) fills the browser window. */
+.vp{position:relative;height:100%;overflow:auto;container-type:inline-size;container-name:vp;background:var(--window)}
+.overlay{position:fixed;inset:0;pointer-events:none;z-index:30}
+.overlay>*{pointer-events:auto}
+.snack{position:fixed}
+/* Served pages never have a back arrow: the header block has no top padding (the mockup's inline padding-top:0). */
+.zl .hblock{padding-top:0}
+/* Banners are 24 dp below what precedes them; .first at the top of a form; .keep-gap keeps the gap even there. */
+.banner{margin-top:24px}
+.banner.first{margin-top:0}
+.zr .col .banner.keep-gap{margin-top:24px}
+.sf .tr.erricon{top:16px;right:12px}
+.copyrow.after-qr{margin-top:16px}
+.codes{margin-top:0}
+.codebtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.form-actions.imgactions{margin-top:8px}
+.switchmethod{margin-top:8px}
+.pwstatus .lpi .a{width:0}
+/* Rows that post (a button in a list) and links that look like buttons */
+button.citem{font:inherit;cursor:pointer}
+.hidden-forms{display:none}
+/* Server image: without the script the native file input shows the chosen file; the script swaps in the preview. */
+html:not(.js) .upload input{position:static;width:auto;height:auto;opacity:1;pointer-events:auto;font-size:12px;max-width:160px}
+.cropbox.movable .cropsq{pointer-events:auto;cursor:move;transform:none;touch-action:none}
+/* Print: the recovery codes only */
+@media print{
+  body *{visibility:hidden}
+  .codes,.codes *{visibility:visible}
+  .codes{position:absolute;left:0;top:0;width:100%}
+}
+
+/* ================= M9.8: OAuth consent (ui-oauth.md; reference Protiki/oauth-consent) — existing tokens only ================= */
+:root{--on-secondary:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--on-secondary:#332d41}}
+:root[data-theme="dark"]{--on-secondary:#332d41}
+/* The client: an app is a place-like thing, so a rounded square (12 dp) with its initial, tertiary like other apps */
+.citem .lead.sq.t{background:var(--tertiary-container);color:var(--on-tertiary-container)}
+/* M3 radio button: 20 dp ring (2 dp), 10 dp dot, 40 dp target; trailing in a row, its target overhangs the padding */
+.rb{appearance:none;-webkit-appearance:none;width:40px;height:40px;margin:0 -10px 0 0;border-radius:20px;display:grid;place-items:center;cursor:pointer;flex:none;position:relative}
+.rb::before{content:"";width:20px;height:20px;border:2px solid var(--on-surface-variant);border-radius:50%}
+.rb:checked::before{border-color:var(--primary);background:radial-gradient(circle,var(--primary) 0 5px,transparent 5.5px)}
+.rb:hover{background:rgba(var(--on-state),.08)}
+.rb:focus-visible{outline:3px solid var(--secondary);outline-offset:-2px}
+label.citem.pick{cursor:pointer}
+label.citem.pick:hover{border-radius:12px}
+/* Level for a whole workspace: a connected button group driven by native radios (works without script) */
+.citem.wsrow{flex-wrap:wrap;row-gap:8px}
+.citem.wsrow>.lvlpick{flex:0 0 100%}
+.lvlpick{display:flex;gap:2px;width:100%}
+.lvlpick label{flex:1;position:relative;display:flex;min-width:0}
+.lvlpick input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.lvlpick span.seg{flex:1;min-width:0;height:40px;padding:0 8px;background:var(--surface-container-highest);color:var(--on-surface-variant);font-size:14px;font-weight:500;line-height:20px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-radius var(--fast-spatial-duration) var(--fast-spatial),background-color var(--fast-effects-duration) var(--fast-effects)}
+.lvlpick label:first-child span.seg{border-radius:20px 8px 8px 20px}
+.lvlpick label:last-child span.seg{border-radius:8px 20px 20px 8px}
+.lvlpick span.seg .icon{display:none;font-size:18px}
+.lvlpick input:checked+span.seg{background:var(--secondary);color:var(--on-secondary);border-radius:20px}
+.lvlpick input:checked+span.seg .icon{display:inline-block}
+.lvlpick input:focus-visible+span.seg{outline:3px solid var(--secondary);outline-offset:2px}
+.lvlpick input:disabled{cursor:default}
+.lvlpick input:disabled+span.seg{opacity:.38}
+.citem.dis .body,.citem.dis>.lead{opacity:.38}
+/* "Access now", variant C: the workspace picks show only while "Whole workspaces" is chosen (CSS :has, no script) */
+.wspicks{display:none}
+.rcol:has(input[name="accessmode"][value="pick"]:checked) .wspicks{display:block}
+.wspicks .fgroup{margin-top:8px}
+/* An existing agent keeps its own access: with one picked in the list, the new agent's access gives way (no script) */
+.access-keep{display:none}
+.rcol:has(input[name="agent"][type="radio"]:checked:not([value="new"])) .access-new{display:none}
+.rcol:has(input[name="agent"][type="radio"]:checked:not([value="new"])) .access-keep{display:block}
+/* A disabled level segment says why on hover (M3 plain tooltip, as .tip) */
+.lvlpick label[data-why]:hover::after{content:attr(data-why);position:absolute;right:0;bottom:calc(100% + 4px);background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:12px;line-height:16px;font-weight:400;padding:4px 8px;border-radius:4px;white-space:nowrap;z-index:5;pointer-events:none}
+/* Returning to the app: the indeterminate linear progress indicator (M3 Expressive) */
+.lpi.ind{position:relative;overflow:hidden;display:block;background:none}
+.lpi.ind::before{content:"";position:absolute;inset:0;border-radius:2px;background:var(--secondary-container)}
+.lpi.ind i{position:absolute;top:0;height:100%;border-radius:2px;background:var(--primary);box-shadow:0 0 0 4px var(--field-bg,var(--pane))}
+.lpi.ind i:nth-child(1){animation:lpi1 1.8s cubic-bezier(.65,.8,.35,1) infinite}
+.lpi.ind i:nth-child(2){animation:lpi2 1.8s cubic-bezier(.65,.8,.35,1) infinite}
+@keyframes lpi1{0%{left:-35%;width:30%}60%{left:100%;width:60%}100%{left:100%;width:60%}}
+@keyframes lpi2{0%,40%{left:-60%;width:20%}100%{left:105%;width:10%}}
+@media (prefers-reduced-motion:reduce){.lpi.ind i{animation:none}.lpi.ind i:nth-child(1){left:0;width:40%}}
+.zr .lpi.ind{margin:24px 16px 0}
+.gnote.back{padding-top:16px}

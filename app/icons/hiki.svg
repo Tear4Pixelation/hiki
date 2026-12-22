@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Placeholder Hiki app icon (desktop launcher, packaging): an "H" on the M3 baseline primary colour.
+     hiki.png is rendered from this file: rsvg-convert -w 512 -h 512 hiki.svg -o hiki.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect x="32" y="32" width="448" height="448" rx="112" fill="#6750A4"/>
+  <g fill="#FFFFFF">
+    <rect x="148" y="136" width="64" height="240" rx="32"/>
+    <rect x="300" y="136" width="64" height="240" rx="32"/>
+    <rect x="148" y="224" width="216" height="64" rx="32"/>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+# Hiki server as a Podman Quadlet (docs/deploy.md "Quick start", path A). Podman >= 4.7 with systemd;
+# UserNS=auto needs a subordinate id range: rootless your user's line in /etc/subuid and /etc/subgid (>= 65536 ids),
+# rootful a "containers" line in both (e.g. containers:2147483647:2147483648).
+#   rootful:  /etc/containers/systemd/hiki.container        then: sudo systemctl daemon-reload && sudo systemctl start hiki
+#   rootless: ~/.config/containers/systemd/hiki.container   then: systemctl --user daemon-reload && systemctl --user start hiki
+# Updates come by themselves: the image is pulled from the registry and AutoUpdate=registry lets podman-auto-update.timer
+# (enable it once: rootful sudo systemctl enable --now podman-auto-update.timer, rootless the same with --user instead of
+# sudo) pull a new :stable and restart the unit; when the restarted unit fails, it goes back to the previous image.
+# To build the image yourself instead (from the extracted release: podman build -t localhost/hiki-server:latest .), set
+# Image=localhost/hiki-server:latest and Pull=never and remove AutoUpdate=registry (docs/deploy.md §8).
+# Before the first start, store the URL once (same volume line as below):
+#   podman run --rm --network none --userns=auto -v /srv/hiki/data:/data:U,Z ghcr.io/tear4pixelation/hiki-server:stable set-url https://hiki.example.com
+[Unit]
+Description=Hiki server (container)
+
+[Container]
+ContainerName=hiki
+Image=ghcr.io/tear4pixelation/hiki-server:stable
+AutoUpdate=registry
+
+# Where the data lives on the host: change the path before ":/data" (create the directory first, empty or an earlier
+# Hiki data directory). ":U" hands it to the container's user on every start (the uid range of UserNS=auto is picked
+# per start), ":Z" relabels it for SELinux (ignored without SELinux). A named podman volume instead: hiki-data:/data:U
+Volume=/srv/hiki/data:/data:U,Z
+
+# The host's loopback only: the reverse proxy on this machine is the way in, never the open internet.
+PublishPort=127.0.0.1:8090:8090
+# Podman's bridge network on every Podman version: the proxy's connections arrive from a private address of that network
+# (e.g. 10.88.0.x), never from the host's public one. Only processes on this host reach the port (loopback above), so
+# X-Forwarded-For is believed from the private ranges and the real client address reaches Hiki.
+Network=bridge
+Environment=HIKI_TRUSTED_PROXIES=127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+
+# Safety: its own unprivileged uid range (no overlap with the host's users or other containers), no privilege gain
+# (setuid), no capabilities, a read-only root (a tmpfs on /tmp), user 10001 inside.
+UserNS=auto
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+HealthCmd=/opt/hiki/hiki-server healthcheck
+HealthInterval=30s
+HealthTimeout=10s
+HealthStartPeriod=15s
+HealthRetries=3
+# The unit counts as started only once Hiki says READY (systemd notify: after its migrations and pre-update backup,
+# with the port open), so podman auto-update rolls back an update that exits before that, e.g. a failed migration.
+Notify=true
+# Podman >= 5.2 (Quadlet has it since 5.0, rootless works reliably from 5.2): replace the line above with this one to
+# count as started only once the health check passes too. Older Podman rejects it.
+#Notify=healthy
+
+# Optional HIKI_* settings (docs/deploy.md §2), e.g. the limits:
+#Environment=HIKI_WORKSPACE_QUOTA_MB=1024
+
+[Service]
+Restart=always
+RestartSec=2s
+# Until READY: pulling the image on the first start, and a pre-update backup of a large data directory.
+TimeoutStartSec=900
+
+[Install]
+# Started at boot. Rootful: multi-user.target is the same here (default.target pulls it in).
+WantedBy=default.target

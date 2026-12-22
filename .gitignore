@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+node_modules/
+
+# Advisory-scan lockfiles (deploy.md, "Dependencies (D7)"), regenerated per scan
+gradle.lockfile
+settings-gradle.lockfile
