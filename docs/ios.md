@@ -1,0 +1,52 @@
+# The iOS app
+
+iPhone and iPad, iOS 16 and later. Bundle ID `de.gipflig.hiki` (Android's is `io.hiki`), team `N3X8XH24MK`.
+
+## Parts
+
+| Where | What |
+|---|---|
+| `core`, `storage`, `app` | Targets `iosArm64` (devices) and `iosSimulatorArm64`. All of `commonMain` is shared. |
+| `app/src/iosMain` | The entry point (`IosHiki.kt`: `MainViewController`, the process-wide session) and the platform parts. |
+| `iosApp/` | The Xcode project: a SwiftUI window around `MainViewController`, icon, Info.plist, privacy manifest. A build phase runs `:app:embedAndSignAppleFrameworkForXcode`, which builds the static framework `HikiShared`. |
+| `.github/workflows/ios.yml` | Builds, simulator screenshots and TestFlight uploads. |
+
+## How it works on iOS
+
+- **Data:** databases and `settings.json` in `Library/Application Support/Hiki`, left out of backups (a restored copy
+  would sync with another device's id).
+- **Sessions:** in the Keychain, this device only.
+- **Sign-in:** the system's sign-in sheet (`ASWebAuthenticationSession`) catches `io.hiki:/callback`, the redirect the
+  server already accepts for Android.
+- **Servers:** `https://` only, as on Android.
+- **Safe area:** `platformSafeArea` pads the app's root; the keyboard's height goes to `onScreenKeyboardBottomInset`.
+- **Images:** the system photo picker (no permission needed). HEIC photos arrive as JPEG.
+
+## Building
+
+On Linux, only type-checking works (linking needs Xcode):
+
+```bash
+./gradlew :app:compileKotlinIosArm64
+```
+
+On a Mac: open `iosApp/iosApp.xcodeproj` (Xcode 16 or later, JDK 21) and run it.
+
+On GitHub: every push to `main` builds the app unsigned and starts it in an iPhone and an iPad simulator; the
+screenshots and logs are the run's `simulator` artifact.
+
+## TestFlight
+
+Actions → iOS → Run workflow → "Upload to TestFlight". It needs the repository secrets `ASC_KEY_P8` (the key file's
+text), `ASC_KEY_ID` and `ASC_ISSUER_ID`: an App Store Connect **team** key with **Admin** access, because Xcode signs with
+a certificate Apple manages. `tools/ios/check-app-store-key.py` says whether a key will do.
+
+The version is `YY.MM.batch` from `SERVER_VERSION`; the build number is the workflow's run number and attempt.
+
+## Not done yet
+
+- Going back by swiping from the screen's edge.
+- System notifications for reminders (the snackbar and the Inbox show them, as on Android).
+- Text inside SVG images; dropping images onto a page; installed fonts.
+- "Update Hiki" says to ask the server's admin; it should point to TestFlight or the App Store.
+- To check on a device: Backspace at the start of a block, the formatting bar above the keyboard, hardware keyboards.

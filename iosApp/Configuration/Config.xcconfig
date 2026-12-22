@@ -1,0 +1,6 @@
+// The app's identity. CI overrides the two versions (.github/workflows/ios.yml).
+TEAM_ID = N3X8XH24MK
+PRODUCT_NAME = Hiki
+PRODUCT_BUNDLE_IDENTIFIER = de.gipflig.hiki
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1

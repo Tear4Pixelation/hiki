@@ -1,0 +1,109 @@
+# The iOS app (docs/ios.md). Every push to main builds it unsigned and starts it in a simulator; TestFlight uploads run
+# only by hand (Actions → iOS → Run workflow → "Upload to TestFlight").
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", "deploy/**"]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload to TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.testflight == true }}
+  cancel-in-progress: ${{ inputs.testflight != true }}
+
+env:
+  # The runners have 7 GB of memory; linking the release framework needs most of it.
+  GRADLE_OPTS: -Dorg.gradle.workers.max=3
+
+jobs:
+  simulator:
+    name: Simulator
+    if: ${{ inputs.testflight != true }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/xcode CODE_SIGN_IDENTITY=- build | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
+      - name: Start it and take a screenshot
+        run: |
+          mkdir -p screenshots
+          app=build/xcode/Build/Products/Debug-iphonesimulator/Hiki.app
+          for family in iPhone iPad; do
+            device=$(xcrun simctl list devices available -j | jq -r --arg family "$family" \
+              '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | startswith($family))] | last | .udid')
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch --stdout="$PWD/screenshots/$family.log" --stderr="$PWD/screenshots/$family-errors.log" "$device" de.gipflig.hiki
+            sleep 25
+            xcrun simctl io "$device" screenshot "screenshots/$family.png"
+            xcrun simctl spawn "$device" launchctl list | grep de.gipflig.hiki || { echo "::error::Hiki is not running on the $family"; failed=1; }
+            xcrun simctl shutdown "$device"
+          done
+          cat screenshots/*.log
+          cp ~/Library/Logs/DiagnosticReports/Hiki* screenshots/ 2>/dev/null || true
+          exit ${failed:-0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: |
+            screenshots
+            xcodebuild.log
+
+  device:
+    name: ${{ inputs.testflight == true && 'TestFlight' || 'Device (unsigned)' }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      # Unsigned: signing happens at export, with a certificate Apple keeps, so no run leaves a new one behind.
+      - name: Archive
+        run: |
+          version=$(sed -nE 's/.*const val SERVER_VERSION: String = "([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+".*/\1/p' server/src/commonMain/kotlin/io/hiki/server/HikiModule.kt)
+          set -o pipefail
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Hiki.xcarchive \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
+            CODE_SIGNING_ALLOWED=NO archive | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
+      - name: Sign and upload to TestFlight
+        if: ${{ inputs.testflight == true }}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
+          xcodebuild -exportArchive -archivePath build/Hiki.xcarchive -exportOptionsPlist iosApp/ExportOptions.plist \
+            -exportPath build/export -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: device-log, path: xcodebuild.log }

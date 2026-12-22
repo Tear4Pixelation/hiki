@@ -68,6 +68,10 @@ kotlin {
     linuxX64()
     mingwX64()
 
+    // The iOS app (docs/ios.md).
+    iosArm64()
+    iosSimulatorArm64()
+
     sourceSets {
         all {
             languageSettings.optIn("kotlin.time.ExperimentalTime")

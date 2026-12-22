@@ -27,6 +27,10 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
     }
 
+    // The iOS app (docs/ios.md).
+    iosArm64()
+    iosSimulatorArm64()
+
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
@@ -43,6 +47,10 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.sqlite.bundled)
             implementation(libs.ktor.client.okhttp)
+        }
+        iosMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.ktor.client.darwin)
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)

@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import io.hiki.app.platform.platformSafeArea
 import io.hiki.app.data.InMemoryKeyValueStorage
 import io.hiki.app.fonts.preferencesRemote
 import io.hiki.app.settings.DevicePreferences
@@ -246,7 +247,7 @@ fun HikiApp(
             switchMotion?.Bind(reducedMotion)
             // Focus rings show for keyboard focus only (focus-visible), app-wide.
             TrackInputModality {
-                Box(rootModifier) {
+                Box(rootModifier.platformSafeArea()) {
                     if (accounts == null) {
                         // Without accounts there is one workspace: the inbox opens its pages through the shell.
                         val inboxController = rememberInboxController(inbox, state, currentWorkspaceId = null, currentWorkspaceName = null, userName = null) {

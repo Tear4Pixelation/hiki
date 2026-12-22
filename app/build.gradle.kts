@@ -51,6 +51,15 @@ kotlin {
         }
     }
 
+    // The iOS app (docs/ios.md): one static framework, which the Xcode project in iosApp/ builds and embeds.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "HikiShared"
+            isStatic = true
+            binaryOption("bundleId", "de.gipflig.hiki.shared")
+        }
+    }
+
     compilerOptions {
         optIn.add("androidx.compose.material3.ExperimentalMaterial3ExpressiveApi")
     }
