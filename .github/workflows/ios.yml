@@ -39,13 +39,15 @@ jobs:
         id: konan
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
       # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
       - name: Give Gradle more memory
         run: |
-          echo "Memory: $(($(sysctl -n hw.memsize) / 1048576)) MB"
+          memory=$(($(sysctl -n hw.memsize) / 1073741824))
+          heap=$((memory >= 12 ? 10 : 6))
+          echo "Memory: $memory GB, Gradle gets $heap GB"
           mkdir -p ~/.gradle
-          printf 'org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' >> ~/.gradle/gradle.properties
+          printf 'org.gradle.jvmargs=-Xmx%sg -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' "$heap" >> ~/.gradle/gradle.properties
       - name: Build
         run: |
           set -o pipefail
@@ -86,7 +88,9 @@ jobs:
 
   device:
     name: ${{ inputs.testflight == true && 'TestFlight' || 'Device (unsigned)' }}
-    runs-on: macos-latest
+    # Intel: the Apple silicon runners are often fully booked for longer than the 15 minutes a job may wait, and have 7 GB
+    # of memory where these have 14. The app is built for arm64 either way.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -96,13 +100,15 @@ jobs:
         id: konan
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
       # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
       - name: Give Gradle more memory
         run: |
-          echo "Memory: $(($(sysctl -n hw.memsize) / 1048576)) MB"
+          memory=$(($(sysctl -n hw.memsize) / 1073741824))
+          heap=$((memory >= 12 ? 10 : 6))
+          echo "Memory: $memory GB, Gradle gets $heap GB"
           mkdir -p ~/.gradle
-          printf 'org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' >> ~/.gradle/gradle.properties
+          printf 'org.gradle.jvmargs=-Xmx%sg -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' "$heap" >> ~/.gradle/gradle.properties
       # Unsigned: signing happens at export, with a certificate Apple keeps, so no run leaves a new one behind.
       - name: Archive
         run: |
