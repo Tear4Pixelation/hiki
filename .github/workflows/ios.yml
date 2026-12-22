@@ -16,6 +16,11 @@ on:
         description: Fast build for testing (Kotlin code not optimized, the app is slower and larger)
         type: boolean
         default: false
+      runner:
+        description: Which Mac (Intel starts at once; Apple silicon is faster but often fully booked)
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
       simulator:
         description: Start it in simulators and take screenshots
         type: boolean
@@ -25,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.testflight == true }}-${{ inputs.fast == true }}
+  group: ios-${{ github.ref }}-${{ inputs.testflight == true }}-${{ inputs.fast == true }}-${{ inputs.runner }}
   cancel-in-progress: ${{ inputs.testflight != true }}
 
 
@@ -94,7 +99,7 @@ jobs:
     name: ${{ inputs.testflight == true && 'TestFlight' || 'Device (unsigned)' }}
     # Intel: the Apple silicon runners are often fully booked for longer than the 15 minutes a job may wait, and have 7 GB
     # of memory where these have 14. The app is built for arm64 either way.
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
