@@ -32,8 +32,8 @@ On Linux, only type-checking works (linking needs Xcode):
 
 On a Mac: open `iosApp/iosApp.xcodeproj` (Xcode 16 or later, JDK 21) and run it.
 
-On GitHub: every push to `main` builds the app unsigned and starts it in an iPhone and an iPad simulator; the
-screenshots and logs are the run's `simulator` artifact.
+On GitHub: every push to `main` builds the app unsigned. Run by hand with "Start it in simulators", the workflow also
+starts it in an iPhone and an iPad simulator; the screenshots and logs are the run's `simulator` artifact.
 
 ## TestFlight
 

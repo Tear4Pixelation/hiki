@@ -1,5 +1,5 @@
-# The iOS app (docs/ios.md). Every push to main builds it unsigned and starts it in a simulator; TestFlight uploads run
-# only by hand (Actions → iOS → Run workflow → "Upload to TestFlight").
+# The iOS app (docs/ios.md). Every push to main builds it unsigned; TestFlight uploads and simulator screenshots run only
+# by hand (Actions → iOS → Run workflow).
 name: iOS
 
 on:
@@ -12,6 +12,10 @@ on:
         description: Upload to TestFlight
         type: boolean
         default: false
+      simulator:
+        description: Start it in simulators and take screenshots
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,30 +24,40 @@ concurrency:
   group: ios-${{ github.ref }}-${{ inputs.testflight == true }}
   cancel-in-progress: ${{ inputs.testflight != true }}
 
-env:
-  # The runners have 7 GB of memory; linking the release framework needs most of it.
-  GRADLE_OPTS: -Dorg.gradle.workers.max=3
 
 jobs:
   simulator:
     name: Simulator
-    if: ${{ inputs.testflight != true }}
+    if: ${{ inputs.simulator == true }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
+      - name: Give Gradle more memory
+        run: |
+          echo "Memory: $(($(sysctl -n hw.memsize) / 1048576)) MB"
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' >> ~/.gradle/gradle.properties
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/xcode CODE_SIGN_IDENTITY=- build | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
+      # Also after a failed build, so the next one doesn't download the compiler again.
+      - uses: actions/cache/save@v4
+        if: ${{ always() && steps.konan.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
       - name: Start it and take a screenshot
         run: |
           mkdir -p screenshots
@@ -75,13 +89,20 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
+      - name: Give Gradle more memory
+        run: |
+          echo "Memory: $(($(sysctl -n hw.memsize) / 1048576)) MB"
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' >> ~/.gradle/gradle.properties
       # Unsigned: signing happens at export, with a certificate Apple keeps, so no run leaves a new one behind.
       - name: Archive
         run: |
@@ -91,6 +112,12 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath build/Hiki.xcarchive \
             MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
             CODE_SIGNING_ALLOWED=NO archive | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
+      # Also after a failed build, so the next one doesn't download the compiler again.
+      - uses: actions/cache/save@v4
+        if: ${{ always() && steps.konan.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
       - name: Sign and upload to TestFlight
         if: ${{ inputs.testflight == true }}
         env:
