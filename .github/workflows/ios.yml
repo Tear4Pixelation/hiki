@@ -116,6 +116,8 @@ jobs:
         run: |
           memory=$(($(sysctl -n hw.memsize) / 1073741824))
           heap=$((memory >= 12 ? 10 : 6))
+          # The light build needs no more, and clang needs the rest: with 7 GB here the Mac swaps, with 10 GB it hangs.
+          if [ "${{ inputs.optimization || 'light' }}" = light ]; then heap=5; fi
           echo "Memory: $memory GB, Gradle gets $heap GB"
           mkdir -p ~/.gradle
           printf 'org.gradle.jvmargs=-Xmx%sg -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' "$heap" >> ~/.gradle/gradle.properties

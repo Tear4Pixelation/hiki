@@ -48,6 +48,7 @@ Linking the framework takes most of a build's time. The workflow offers three le
 - **light** (default): a release build without devirtualization, escape analysis and the removal of redundant static
   initializer calls. The last one runs out of memory for Hiki, even with 7 GB for Gradle. Dead code elimination has to stay
   on: without it, programs don't run (2.4.21).
+  Linking takes about an hour on GitHub's Intel Macs with 5 GB for Gradle; with more, too little is left for clang.
 - **none**: Kotlin's debug build; slower and larger, only for testing.
 - **full**: Kotlin's normal release build. It doesn't fit on GitHub's Macs (2026-12-22): out of memory with 6 GB for
   Gradle, and with 10 GB there is too little left of the Mac's 14.
