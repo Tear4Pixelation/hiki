@@ -41,8 +41,13 @@ Actions → iOS → Run workflow → "Upload to TestFlight". It needs the reposi
 text), `ASC_KEY_ID` and `ASC_ISSUER_ID`: an App Store Connect **team** key with **Admin** access, because Xcode signs with
 a certificate Apple manages. `tools/ios/check-app-store-key.py` says whether a key will do.
 
-"Fast build" leaves the Kotlin code unoptimized: linking the optimized framework takes most of a build's time. Such a
-build is only for testing; it is slower and larger.
+### Optimization
+
+Linking the framework takes most of a build's time. The workflow offers three levels:
+
+- **light** (default): a release build without the two whole-program analyses (devirtualization, escape analysis).
+- **none**: Kotlin's debug build; slower and larger, only for testing.
+- **full**: Kotlin's normal release build. On GitHub's Intel Macs it didn't finish within 90 minutes (2026-12-22).
 
 The version is `YY.MM.batch` from `SERVER_VERSION`; the build number is the workflow's run number and attempt.
 

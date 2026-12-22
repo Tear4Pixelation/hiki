@@ -57,6 +57,11 @@ kotlin {
             baseName = "HikiShared"
             isStatic = true
             binaryOption("bundleId", "de.gipflig.hiki.shared")
+            // docs/ios.md "Optimization": without the two whole-program analyses, which take over an hour for Hiki on
+            // GitHub's Macs. Only these two: also skipping dead code elimination makes programs that don't run (2.4.21).
+            if (providers.gradleProperty("hiki.iosLightOptimization").isPresent) {
+                freeCompilerArgs += listOf("-Xdisable-phases=DevirtualizationAnalysis,EscapeAnalysis", "-Xprofile-phases")
+            }
         }
     }
 
