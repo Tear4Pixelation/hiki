@@ -4,3 +4,6 @@ PRODUCT_NAME = Hiki
 PRODUCT_BUNDLE_IDENTIFIER = de.gipflig.hiki
 MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
+
+// Which Kotlin framework to link: Debug (not optimized) or Release. CI can pick Debug for a Release archive.
+KOTLIN_CONFIGURATION = $(CONFIGURATION)

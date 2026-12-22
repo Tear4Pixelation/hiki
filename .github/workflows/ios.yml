@@ -122,21 +122,21 @@ jobs:
       - name: Optimize lightly
         if: ${{ inputs.optimization != 'full' && inputs.optimization != 'none' }}
         run: echo 'hiki.iosCompilerArguments=-Xdisable-phases=DevirtualizationAnalysis,EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase' >> ~/.gradle/gradle.properties
-      # Before Xcode, not from its build phase (which then finds it up to date): the same link that takes minutes here
-      # never finished when Xcode started it.
+      # Before Xcode, whose build phase then finds it up to date: shows how long it takes and where it fails.
       - name: Link the Kotlin framework
         run: |
           ./gradlew :app:link${{ inputs.optimization == 'none' && 'Debug' || 'Release' }}FrameworkIosArm64 --console=plain
           ./gradlew --stop
       # Unsigned: signing happens at export, with a certificate Apple keeps, so no run leaves a new one behind.
       - name: Archive
+        timeout-minutes: 30
         run: |
           version=$(sed -nE 's/.*const val SERVER_VERSION: String = "([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+".*/\1/p' server/src/commonMain/kotlin/io/hiki/server/HikiModule.kt)
           set -o pipefail
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Hiki.xcarchive \
             MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
-            KOTLIN_FRAMEWORK_BUILD_TYPE=${{ inputs.optimization == 'none' && 'debug' || 'release' }} \
+            KOTLIN_CONFIGURATION=${{ inputs.optimization == 'none' && 'Debug' || 'Release' }} \
             CODE_SIGNING_ALLOWED=NO archive | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
       # Also after a failed build, so the next one doesn't download the compiler again.
       - uses: actions/cache/save@v4
