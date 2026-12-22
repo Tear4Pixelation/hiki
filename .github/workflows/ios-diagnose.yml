@@ -1,5 +1,5 @@
-# TEMPORARY: finds out why clang takes over an hour on the app's framework. Builds the debug framework, waits until clang
-# has run for three minutes, records what it is doing and keeps its input (bitcode) as an artifact, then stops.
+# TEMPORARY: finds out why clang takes over an hour on the app's optimized framework. Links it, writes down memory, swap and
+# clang's CPU time every minute, and keeps samples of clang and its input (bitcode) as an artifact.
 name: iOS diagnose
 
 on: workflow_dispatch
@@ -10,7 +10,7 @@ permissions:
 jobs:
   clang:
     runs-on: macos-26-intel
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -19,30 +19,36 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
-      - name: Build until clang is stuck
+      - name: Link and watch
         run: |
           mkdir -p ~/.gradle evidence
-          printf 'org.gradle.jvmargs=-Xmx10g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\n' >> ~/.gradle/gradle.properties
-          ./gradlew :app:linkDebugFrameworkIosArm64 --console=plain > evidence/gradle.log 2>&1 &
+          printf 'org.gradle.jvmargs=-Xmx10g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\nhiki.iosLightOptimization=true\n' >> ~/.gradle/gradle.properties
+          ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain > evidence/gradle.log 2>&1 &
           gradle=$!
-          seen=0
-          while kill -0 "$gradle" 2>/dev/null; do
+          minute=0
+          clang_minutes=0
+          while kill -0 "$gradle" 2>/dev/null && [ "$minute" -lt 95 ]; do
+            sleep 60
+            minute=$((minute + 1))
+            {
+              echo "== $minute min, $(date +%T), $(grep '> Task' evidence/gradle.log | tail -1)"
+              sysctl -n vm.swapusage
+              vm_stat | grep -E 'Pages free|occupied by compressor|Swapouts'
+              ps -Ao pid,etime,time,pcpu,rss,comm | grep -E 'clang-21|/java|/ld' | grep -v grep || true
+            } | tee -a evidence/memory.txt
             pid=$(pgrep -x clang-21 | head -1 || true)
-            if [ -n "$pid" ]; then
-              now=$(date +%s)
-              if [ "$pid" != "${last:-}" ]; then last=$pid; seen=$now; echo "$(date +%T) clang $pid started"; fi
-              if [ $((now - seen)) -ge 180 ]; then
-                ps -p "$pid" -o pid,etime,rss,args -ww | tee evidence/clang.txt
-                sample "$pid" 15 -file evidence/sample.txt || true
-                for input in $(ps -p "$pid" -o args= -ww | tr ' ' '\n' | grep -E '\.bc$'); do cp "$input" evidence/; done
-                break
-              fi
+            [ -n "$pid" ] || continue
+            clang_minutes=$((clang_minutes + 1))
+            case "$clang_minutes" in
+              3 | 20 | 45) sample "$pid" 10 -file "evidence/sample-$clang_minutes.txt" > /dev/null 2>&1 || true ;;
+            esac
+            if [ "$clang_minutes" = 3 ]; then
+              ps -p "$pid" -o args= -ww | tee evidence/clang.txt
+              for input in $(tr ' ' '\n' < evidence/clang.txt | grep -E '\.bc$'); do cp "$input" evidence/ || true; done
             fi
-            sleep 5
           done
           ls -la evidence
           tail -5 evidence/gradle.log
-          # So that the run ends now; the evidence is already copied.
           pkill -x clang-21 || true
       - uses: actions/upload-artifact@v4
         if: always()
