@@ -1,5 +1,6 @@
-# TEMPORARY: finds out why clang takes over an hour on the app's optimized framework. Links it, writes down memory, swap and
-# clang's CPU time every minute, and keeps samples of clang and its input (bitcode) as an artifact.
+# TEMPORARY: finds out why linking the optimized framework never ends. With 10 GB for Gradle on a 14 GB Mac the runner itself
+# died, so this tries smaller heaps side by side. Writes down memory, swap and clang's CPU time every minute and uploads
+# what it has every 15 minutes, because a dying runner takes its log with it.
 name: iOS diagnose
 
 on: workflow_dispatch
@@ -8,9 +9,14 @@ permissions:
   contents: read
 
 jobs:
-  clang:
+  link:
+    name: Link with ${{ matrix.heap }} GB
     runs-on: macos-26-intel
     timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        heap: [5, 7]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -19,40 +25,62 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
-      - name: Link and watch
+      - name: Start linking
         run: |
           mkdir -p ~/.gradle evidence
-          printf 'org.gradle.jvmargs=-Xmx10g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\nhiki.iosLightOptimization=true\n' >> ~/.gradle/gradle.properties
-          ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain > evidence/gradle.log 2>&1 &
-          gradle=$!
-          minute=0
-          clang_minutes=0
-          while kill -0 "$gradle" 2>/dev/null && [ "$minute" -lt 95 ]; do
+          printf 'org.gradle.jvmargs=-Xmx${{ matrix.heap }}g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\nhiki.iosLightOptimization=true\n' >> ~/.gradle/gradle.properties
+          cat > "$RUNNER_TEMP/link.sh" <<'SCRIPT'
+          ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain > evidence/gradle.log 2>&1
+          echo "$?" > evidence/exit-code.txt
+          SCRIPT
+          cat > "$RUNNER_TEMP/watch.sh" <<'SCRIPT'
+          for i in $(seq 15); do
+            [ ! -f evidence/exit-code.txt ] || break
             sleep 60
-            minute=$((minute + 1))
             {
-              echo "== $minute min, $(date +%T), $(grep '> Task' evidence/gradle.log | tail -1)"
+              echo "== $(date +%T), $(grep '> Task' evidence/gradle.log | tail -1)"
               sysctl -n vm.swapusage
               vm_stat | grep -E 'Pages free|occupied by compressor|Swapouts'
-              ps -Ao pid,etime,time,pcpu,rss,comm | grep -E 'clang-21|/java|/ld' | grep -v grep || true
+              ps -Ao pid,etime,time,pcpu,rss,comm | grep -E 'clang-21|/java|/ld' | grep -v grep
             } | tee -a evidence/memory.txt
-            pid=$(pgrep -x clang-21 | head -1 || true)
+            pid=$(pgrep -x clang-21 | head -1)
             [ -n "$pid" ] || continue
-            clang_minutes=$((clang_minutes + 1))
+            echo x >> "$RUNNER_TEMP/clang-minutes"
+            clang_minutes=$(wc -l < "$RUNNER_TEMP/clang-minutes" | tr -d ' ')
             case "$clang_minutes" in
-              3 | 20 | 45) sample "$pid" 10 -file "evidence/sample-$clang_minutes.txt" > /dev/null 2>&1 || true ;;
+              3 | 15 | 40) sample "$pid" 10 -file "evidence/sample-$clang_minutes.txt" > /dev/null 2>&1 ;;
             esac
             if [ "$clang_minutes" = 3 ]; then
-              ps -p "$pid" -o args= -ww | tee evidence/clang.txt
-              for input in $(tr ' ' '\n' < evidence/clang.txt | grep -E '\.bc$'); do cp "$input" evidence/ || true; done
+              ps -p "$pid" -o args= -ww > evidence/clang.txt
+              for input in $(tr ' ' '\n' < evidence/clang.txt | grep -E '\.bc$'); do cp "$input" evidence/; done
             fi
           done
-          ls -la evidence
-          tail -5 evidence/gradle.log
-          pkill -x clang-21 || true
+          exit 0
+          SCRIPT
+          RUNNER_TRACKING_ID="" nohup bash "$RUNNER_TEMP/link.sh" > /dev/null 2>&1 &
+      - name: Watch, part 1
+        run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: evidence
-          path: evidence
-          retention-days: 3
+        with: { name: "evidence-${{ matrix.heap }}gb-1", path: evidence, retention-days: 3 }
+      - name: Watch, part 2
+        run: bash "$RUNNER_TEMP/watch.sh"
+      - uses: actions/upload-artifact@v4
+        with: { name: "evidence-${{ matrix.heap }}gb-2", path: evidence, retention-days: 3 }
+      - name: Watch, part 3
+        run: bash "$RUNNER_TEMP/watch.sh"
+      - uses: actions/upload-artifact@v4
+        with: { name: "evidence-${{ matrix.heap }}gb-3", path: evidence, retention-days: 3 }
+      - name: Watch, part 4
+        run: bash "$RUNNER_TEMP/watch.sh"
+      - uses: actions/upload-artifact@v4
+        with: { name: "evidence-${{ matrix.heap }}gb-4", path: evidence, retention-days: 3 }
+      - name: Watch, part 5
+        run: bash "$RUNNER_TEMP/watch.sh"
+      - uses: actions/upload-artifact@v4
+        with: { name: "evidence-${{ matrix.heap }}gb-5", path: evidence, retention-days: 3 }
+      - name: Watch, part 6
+        run: bash "$RUNNER_TEMP/watch.sh"
+      - uses: actions/upload-artifact@v4
+        with: { name: "evidence-${{ matrix.heap }}gb-6", path: evidence, retention-days: 3 }
+      - name: Result
+        run: tail -5 evidence/gradle.log; [ "$(cat evidence/exit-code.txt)" = 0 ]
