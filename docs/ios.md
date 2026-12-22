@@ -45,9 +45,12 @@ a certificate Apple manages. `tools/ios/check-app-store-key.py` says whether a k
 
 Linking the framework takes most of a build's time. The workflow offers three levels:
 
-- **light** (default): a release build without the two whole-program analyses (devirtualization, escape analysis).
+- **light** (default): a release build without devirtualization, escape analysis and the removal of redundant static
+  initializer calls. The last one runs out of memory for Hiki, even with 7 GB for Gradle. Dead code elimination has to stay
+  on: without it, programs don't run (2.4.21).
 - **none**: Kotlin's debug build; slower and larger, only for testing.
-- **full**: Kotlin's normal release build. On GitHub's Intel Macs it didn't finish within 90 minutes (2026-12-22).
+- **full**: Kotlin's normal release build. It doesn't fit on GitHub's Macs (2026-12-22): out of memory with 6 GB for
+  Gradle, and with 10 GB there is too little left of the Mac's 14.
 
 The version is `YY.MM.batch` from `SERVER_VERSION`; the build number is the workflow's run number and attempt.
 

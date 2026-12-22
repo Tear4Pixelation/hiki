@@ -10,13 +10,16 @@ permissions:
 
 jobs:
   link:
-    name: Link with ${{ matrix.heap }} GB
+    name: ${{ matrix.name }}
     runs-on: macos-26-intel
     timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
-        heap: [5, 7]
+        include:
+          - { name: light-5gb, heap: 5, skip: "DevirtualizationAnalysis,EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase" }
+          - { name: light-7gb, heap: 7, skip: "DevirtualizationAnalysis,EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase" }
+          - { name: devirtualized-7gb, heap: 7, skip: "EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -28,7 +31,7 @@ jobs:
       - name: Start linking
         run: |
           mkdir -p ~/.gradle evidence
-          printf 'org.gradle.jvmargs=-Xmx${{ matrix.heap }}g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\nhiki.iosLightOptimization=true\n' >> ~/.gradle/gradle.properties
+          printf 'org.gradle.jvmargs=-Xmx${{ matrix.heap }}g -Dfile.encoding=UTF-8\norg.gradle.workers.max=3\nhiki.iosCompilerArguments=-Xdisable-phases=${{ matrix.skip }} -Xprofile-phases\n' >> ~/.gradle/gradle.properties
           cat > "$RUNNER_TEMP/link.sh" <<'SCRIPT'
           ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain > evidence/gradle.log 2>&1
           echo "$?" > evidence/exit-code.txt
@@ -61,26 +64,26 @@ jobs:
       - name: Watch, part 1
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-1", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-1", path: evidence, retention-days: 3 }
       - name: Watch, part 2
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-2", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-2", path: evidence, retention-days: 3 }
       - name: Watch, part 3
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-3", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-3", path: evidence, retention-days: 3 }
       - name: Watch, part 4
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-4", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-4", path: evidence, retention-days: 3 }
       - name: Watch, part 5
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-5", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-5", path: evidence, retention-days: 3 }
       - name: Watch, part 6
         run: bash "$RUNNER_TEMP/watch.sh"
       - uses: actions/upload-artifact@v4
-        with: { name: "evidence-${{ matrix.heap }}gb-6", path: evidence, retention-days: 3 }
+        with: { name: "evidence-${{ matrix.name }}-6", path: evidence, retention-days: 3 }
       - name: Result
         run: tail -5 evidence/gradle.log; [ "$(cat evidence/exit-code.txt)" = 0 ]
