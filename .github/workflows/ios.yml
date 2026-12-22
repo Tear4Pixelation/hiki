@@ -12,6 +12,10 @@ on:
         description: Upload to TestFlight
         type: boolean
         default: false
+      fast:
+        description: Fast build for testing (Kotlin code not optimized, the app is slower and larger)
+        type: boolean
+        default: false
       simulator:
         description: Start it in simulators and take screenshots
         type: boolean
@@ -21,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.testflight == true }}
+  group: ios-${{ github.ref }}-${{ inputs.testflight == true }}-${{ inputs.fast == true }}
   cancel-in-progress: ${{ inputs.testflight != true }}
 
 
@@ -117,6 +121,7 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Hiki.xcarchive \
             MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
+            KOTLIN_FRAMEWORK_BUILD_TYPE=${{ inputs.fast == true && 'debug' || 'release' }} \
             CODE_SIGNING_ALLOWED=NO archive | tee xcodebuild.log | grep -vE '^\s*(cd|export|builtin-|/Applications)' || { tail -100 xcodebuild.log; exit 1; }
       # Also after a failed build, so the next one doesn't download the compiler again.
       - uses: actions/cache/save@v4
