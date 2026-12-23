@@ -4,7 +4,7 @@
 
 ## Indicator
 
-- **Where:** the content area's top bar, directly before Undo and Redo (wide windows: `ContentTopBar`; compact windows: the top app bar's actions, same order). Same component as Undo/Redo: a stock M3 `IconButton` (48 dp target), a 24 dp Material Symbol (optical size 24, generated like the other icons) and an M3 plain tooltip below it.
+- **Where:** the content area's top bar, directly before Undo and Redo (wide windows: `ContentTopBar`; compact windows: the top app bar, before ⋮, which holds Undo and Redo since 2026-12-23, ui-formatting-bar.md "The phone's top bar"). Same component as Undo/Redo: a stock M3 `IconButton` (48 dp target), a 24 dp Material Symbol (optical size 24, generated like the other icons) and an M3 plain tooltip below it.
 - **States** (`SyncIndicator`):
 
 | State | Symbol | Tooltip | When |

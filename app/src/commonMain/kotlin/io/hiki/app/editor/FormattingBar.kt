@@ -74,6 +74,7 @@ import io.hiki.app.ui.menu.HikiMenu
 import io.hiki.app.ui.menu.HikiMenuColors
 import io.hiki.app.ui.menu.HikiMenuDefaults
 import io.hiki.app.ui.menu.HikiMenuFieldDecoration
+import io.hiki.app.ui.menu.HikiMenuPlacement
 import io.hiki.app.ui.menu.TextFieldContextMenuArea
 import io.hiki.app.ui.menu.shortcutLabel
 import io.hiki.core.editing.InlineFormat
@@ -102,10 +103,10 @@ import kotlinx.coroutines.launch
 
 private val ToolbarHeight = 48.dp
 private val ButtonSize = 40.dp
-private val ToolbarVerticalPadding = (ToolbarHeight - ButtonSize) / 2
+internal val ToolbarVerticalPadding = (ToolbarHeight - ButtonSize) / 2
 private val ToolbarHorizontalPadding = 8.dp
-private val ButtonSpacing = 4.dp
-private val ToolbarGap = 2.dp
+internal val ButtonSpacing = 4.dp
+internal val ToolbarGap = 2.dp
 private val InnerCorner = 8.dp
 private val InnerCornerHovered = 12.dp
 private val PressWidening = 12.dp
@@ -139,6 +140,8 @@ fun FormattingBar(
     modifier: Modifier = Modifier,
     /** Comments (docs/comments.md §2): the bar's Comment; null where the page has no comments. */
     comment: CommentBarAction? = null,
+    /** Docked above the on-screen keyboard (touch): its two pages, + and Hide keyboard ([DockedFormattingBar]). */
+    dock: FormattingBarDock? = null,
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -161,6 +164,11 @@ fun FormattingBar(
                 BarIconButton(EditorSymbols.ContentCopy, "Copy", enabled = hasSelection, shortcut = "Ctrl+C", onClick = ::copySelection)
             }
         }
+        return
+    }
+
+    if (dock != null) {
+        DockedFormattingBar(editor, pages, dock, compact, comment, onCopy = ::copySelection, onUndo = onUndo, modifier = modifier)
         return
     }
 
@@ -197,7 +205,18 @@ fun FormattingBar(
 class CommentBarAction(val canEdit: Boolean, val enabled: Boolean, val shortcut: String, val onClick: () -> Unit)
 
 @Composable
-private fun CommentBarButton(action: CommentBarAction) {
+internal fun CommentBarButton(action: CommentBarAction, iconOnly: Boolean = false) {
+    if (iconOnly) {
+        BarIconButton(
+            io.hiki.app.icons.CommentSymbols.AddComment,
+            if (action.enabled) "Comment" else "Select text in one block to comment",
+            enabled = action.enabled,
+            onClick = action.onClick,
+            shortcut = action.shortcut.takeIf { action.enabled },
+            modifier = Modifier.testTag("bar-comment"),
+        )
+        return
+    }
     BarButton(
         tooltip = if (action.enabled) "Comment" else "Select text in one block to comment",
         onClick = action.onClick,
@@ -215,7 +234,7 @@ private fun CommentBarButton(action: CommentBarAction) {
 
 /** One of the two floating toolbars. */
 @Composable
-private fun Toolbar(isLeading: Boolean, content: @Composable RowScope.() -> Unit) {
+internal fun Toolbar(isLeading: Boolean, content: @Composable RowScope.() -> Unit) {
     ToolbarSegment(
         corners = if (isLeading) SegmentCorners(topStart = true, bottomStart = true) else SegmentCorners(topEnd = true, bottomEnd = true),
         content = content,
@@ -397,7 +416,7 @@ internal fun BarIconButton(
 }
 
 @Composable
-private fun FormatButton(
+internal fun FormatButton(
     editor: PageEditorState,
     format: InlineFormat,
     icon: ImageVector,
@@ -460,7 +479,12 @@ internal val BlockKind.markdownHint: String?
 
 /** "Text ▾": turn the selected block(s) into another kind. */
 @Composable
-private fun BlockKindButton(editor: PageEditorState, compact: Boolean, enabled: Boolean) {
+internal fun BlockKindButton(
+    editor: PageEditorState,
+    compact: Boolean,
+    enabled: Boolean,
+    menuPlacement: HikiMenuPlacement = HikiMenuPlacement.Below,
+) {
     var open by remember { mutableStateOf(false) }
     val current = editor.selectedBlockKind
     val chevronRotation by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec())
@@ -485,7 +509,12 @@ private fun BlockKindButton(editor: PageEditorState, compact: Boolean, enabled: 
                 Icon(EditorSymbols.ArrowDropDown, contentDescription = null, modifier = Modifier.rotate(chevronRotation))
             }
         }
-        HikiMenu(expanded = open, onDismissRequest = { open = false; editor.requestFieldFocus() }) {
+        HikiMenu(
+            expanded = open,
+            onDismissRequest = { open = false; editor.requestFieldFocus() },
+            placement = menuPlacement,
+            keepsEditorSelection = true,
+        ) {
             group {
                 for (kind in turnIntoKinds) {
                     item(
@@ -520,7 +549,7 @@ private fun MoreButton(editor: PageEditorState, compact: Boolean, onCopy: () -> 
     }
     Box {
         BarIconButton(EditorSymbols.MoreVert, "More", enabled = true, selected = open, onClick = { open = true })
-        HikiMenu(expanded = open, onDismissRequest = { open = false; editor.requestFieldFocus() }) {
+        HikiMenu(expanded = open, onDismissRequest = { open = false; editor.requestFieldFocus() }, keepsEditorSelection = true) {
             if (compact) {
                 group {
                     item(
@@ -574,7 +603,12 @@ private fun MoreButton(editor: PageEditorState, compact: Boolean, onCopy: () -> 
 
 /** Link: pick a page to link the selection to (Protiki only has page links). */
 @Composable
-private fun LinkButton(editor: PageEditorState, pages: List<LinkablePage>, enabled: Boolean) {
+internal fun LinkButton(
+    editor: PageEditorState,
+    pages: List<LinkablePage>,
+    enabled: Boolean,
+    menuPlacement: HikiMenuPlacement = HikiMenuPlacement.Below,
+) {
     var open by remember { mutableStateOf(false) }
     val insideLink = enabled && editor.isInsideLink()
     Box {
@@ -585,7 +619,7 @@ private fun LinkButton(editor: PageEditorState, pages: List<LinkablePage>, enabl
             selected = insideLink || open,
             onClick = { open = true },
         )
-        LinkPickerMenu(editor, pages, expanded = open, onClose = { open = false })
+        LinkPickerMenu(editor, pages, expanded = open, onClose = { open = false }, menuPlacement = menuPlacement)
     }
 }
 
@@ -601,6 +635,7 @@ internal fun LinkPickerMenu(
     expanded: Boolean,
     onClose: () -> Unit,
     offset: IntOffset? = null,
+    menuPlacement: HikiMenuPlacement = HikiMenuPlacement.Below,
 ) {
     if (!expanded) return
     val insideLink = editor.isInsideLink()
@@ -628,6 +663,8 @@ internal fun LinkPickerMenu(
         modifier = Modifier.width(HikiMenuDefaults.MaxWidth),
         arrowKeysMoveFocus = false,
         offset = offset,
+        placement = menuPlacement,
+        keepsEditorSelection = true,
     ) {
         // The search field is a segment of its own (a stadium), the results the next segment.
         field { colors ->
@@ -705,9 +742,11 @@ internal fun LinkSearchField(
     onEscape: (() -> Unit)? = null,
     /** The field's leading icon (`search`; Remind me's `event`). */
     leadingIcon: ImageVector = EditorSymbols.Search,
+    /** Takes the focus when the menu opens (the bar's + doesn't while the on-screen keyboard is hidden). */
+    takesFocus: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (takesFocus) focusRequester.requestFocus() }
     val fieldState = rememberTextFieldState(query)
     LaunchedEffect(fieldState) { snapshotFlow { fieldState.text.toString() }.collect(onQueryChange) }
     TextFieldContextMenuArea(

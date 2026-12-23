@@ -81,6 +81,32 @@ Proposed — for user review (2026-11-14). Right-click, Shift+F10 or the context
 
 Below 600 dp of width, Strikethrough, Select block and Copy move into More, "Text ▾" becomes a "T" icon, and **Outdent** and **Indent** buttons take their place (Shift+Tab and Tab: list levels, out of and into quotes and callouts, docs/callouts.md §3). Phones have no Tab key; the compact bar is chosen by width alone, so a narrow desktop or web window shows the two buttons too. That is intentional (approved 2026-11-27): the width decides the layout, not the device, and the buttons are harmless with a keyboard.
 
+## Docked on touch
+
+Approved by the user 2026-12-23, mockup [mockups/phone-bars.html](../../mockups/phone-bars.html) (V1, "Insert first"). Code: `editor/DockedFormattingBar.kt`, `editor/InsertMenu.kt`.
+
+**Phones** (editor narrower than 680 dp): the first segment has two pages in one place and at one width (232 dp inside); › and ‹ slide between them (no motion with reduced motion). The second segment never moves.
+
+| Segment | Buttons |
+|---|---|
+| Page one | Turn into (T ▾), Bold, Italic, Link, › |
+| Page two | ‹, Indent, Undo, Comment (icon only; Inline code where the page has no comments), ⋮ |
+| Second segment | **+** (Insert), **Hide keyboard** at the very end |
+
+**Tablets** (680 dp and wider): one bar without pages: Turn into (its label), Bold, Italic, Strikethrough, Inline code, Link, Indent, Comment, ⋮, then + and Hide keyboard.
+
+- **Margins:** 8 dp at the sides on phones (16 dp on tablets); 8 dp above the keyboard, 16 dp from the bottom without it.
+- **Indent** indents with one tap while the block isn't indented. Once it is (a list level, or inside a quote or callout), the button has a ▾ and opens Outdent and Indent; that menu stays open for several levels in a row. The button is 56 dp wide in both states, so nothing moves.
+- **⋮:** Inline code, Strikethrough (phones only), Clear formatting / Select block, Copy as Markdown, Cut, Delete. Redo is in the top bar.
+- **Hide keyboard** hides it and keeps the caret; while it is hidden the button is **Show keyboard**.
+- **Menus** open 4 dp above the bar, never under the keyboard.
+- **Insert (+):** the slash menu's commands above the bar, 240 dp wide, at most 400 dp of list, "Insert" first with Image at its top. The keyboard stays up and what is typed filters the list, in a field at the menu's bottom: **nothing is written into the page** until an entry is chosen, which then goes to where the caret was. An entry is highlighted (Enter chooses it) only once something is typed. A tap elsewhere, on + again or Esc closes it. It is drawn in the editor, not in a popup, so the focus moves between two fields of one window. Off in code and math blocks, as `/` is.
+- **Canvas cards** on phones use the same bar without +.
+
+### The phone's top bar
+
+Menu, the page's title, Sync and ⋮ (`shell/PhonePageMenu.kt`). ⋮ holds Share, Comments (the number of open threads as trailing text), Iterations / Undo, Redo / the people on the page with "Show others when I'm on a page". View only and View as show their level there as a disabled first entry.
+
 ## Behaviour
 
 - **Mouse / keyboard (desktop, web):** the bar floats 8 dp above the selection's first line, or below the selection if there is no room above.
@@ -89,6 +115,6 @@ Below 600 dp of width, Strikethrough, Select block and Copy move into More, "Tex
   - Esc hides the bar for the current selection.
   - Bar buttons never take focus, so the text selection stays.
   - **The bar stays put while it is up** (proposed — for user review, 2026-11-14; the user: unless it would move by a lot, the bar does not move when a format is applied). Applying a format adds or removes markers (`**`, `` ` ``…) and shifts the selection, so its centre moves a little; the bar keeps its horizontal position and moves only when one of these holds: the centred place is **more than 48 dp** away (proposed threshold), the selection's **first line changes** (another block, or another wrapped line), or the bar at its kept place would no longer be on screen (16 dp margins, e.g. after a window resize). A kept bar is therefore always within 48 dp of its centred place, over the selection. The same rule holds while the selection is extended with the keyboard. Real moves animate horizontally with `fastSpatialSpec`; vertically the bar always follows its line at once (scrolling, a heading's taller line). Each new showing (a new selection after the bar hid, e.g. the user selects elsewhere with the mouse) is placed centred as before. The kept position is the bar's centre, so the press spring still grows the bar to both sides. Rule: `editor/FormattingBarPlacement.kt` (pure, tested in `FormattingBarPlacementTest`); placement: `PageEditor.kt` (`FloatingBarPosition`, `placeAboveSelection`).
-- **Touch (Android; any device once a touch pointer is used):** the bar is **docked above the keyboard and always shown**, centred with 16 dp margins.
+- **Touch (Android, iOS; any device once a touch pointer is used):** the bar is **docked above the keyboard and always shown**, centred, with its own layout (next section).
 - **Markers:** they stay visible while the bar is up. Selections live in the active block, which shows raw Markdown.
 - **Link shortcut:** Ctrl+K is not bound to Link, because Ctrl+K opens search.

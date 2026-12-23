@@ -2,16 +2,16 @@ package io.hiki.app.platform
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 
-/** The keyboard's height above the home indicator, whose strip [platformSafeArea] already keeps free. */
+/**
+ * From the window's bottom edge, the home indicator's strip included: the editor subtracts what lies below it itself.
+ * Leaving the strip out here too put the docked bar 34 dp (iPhone) or 20 dp (iPad) under the keyboard's top.
+ */
 @Composable
-internal actual fun onScreenKeyboardBottomInset(): Dp =
-    WindowInsets.ime.exclude(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+internal actual fun onScreenKeyboardBottomInset(): Dp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
 internal actual val showsKeyboardFromTap: Boolean = false
 

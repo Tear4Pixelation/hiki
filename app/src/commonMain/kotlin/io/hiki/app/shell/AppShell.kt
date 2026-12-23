@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
+import io.hiki.app.comments.toggleAllThreads
 import io.hiki.app.platform.LocalPointerScrollbarInsets
 import io.hiki.app.theme.ContentPaneMetrics
 import io.hiki.app.theme.ContentPaneTheme
@@ -1155,14 +1156,14 @@ fun AppShell(
             }
         }
     }
-    val shareAndSync: @Composable (Boolean) -> Unit = { compact ->
+    val shareAndSync: @Composable () -> Unit = {
         val view = viewAs
         val pageId = currentPageId
         // Presence before Share (ui-presence.md, alternative A); View as keeps it the user's own (ui-share.md §1.8).
         if (pageId != null && !showsTypes) {
             io.hiki.app.presence.PresenceFacepile(
-                model = io.hiki.app.presence.facepileModel(presenceViewers, compact, showMe),
-                compact = compact,
+                model = io.hiki.app.presence.facepileModel(presenceViewers, compact = false, showMe),
+                compact = false,
                 showMe = showMe,
                 onShowMeChange = changeShowMe,
             )
@@ -1172,7 +1173,7 @@ fun AppShell(
         if (pageId != null && !showsTypes && shellComments != null) {
             // Through a switch the button stays (the last count) until the next page has its comments; only the number changes.
             val fallbackCount = switchMotion?.takeIf { isOpeningPlaceholder || it.isSwitching }?.memory?.commentsCount
-            io.hiki.app.comments.CommentsTopBarButton(shellComments, compact, fallbackCount = fallbackCount)
+            io.hiki.app.comments.CommentsTopBarButton(shellComments, compact = false, fallbackCount = fallbackCount)
             if (!isOpeningPlaceholder && switchMotion != null) {
                 val liveCount = shellComments.current?.openThreads?.size
                 SideEffect { if (liveCount != null) switchMotion.memory.commentsCount = liveCount }
@@ -1185,9 +1186,45 @@ fun AppShell(
         } else if (pageId != null && pageId.value in viewOnlyPages && pageId.value !in lostPages) {
             io.hiki.app.sharing.LevelTag("viewOnly", Modifier.padding(end = 8.dp))
         } else if (shareVisible && !showsTypes && pageId != null) {
-            io.hiki.app.sharing.ShareTopBarButton(compact, onClick = { sharePageId = pageId })
+            io.hiki.app.sharing.ShareTopBarButton(compact = false, onClick = { sharePageId = pageId })
         }
         syncButton()
+    }
+
+    // The phone's top bar: Sync, and everything else of [shareAndSync] in ⋮, so the title has room.
+    val phonePageMenu: @Composable () -> Unit = {
+        val view = viewAs
+        val pageId = currentPageId?.takeIf { !showsTypes }
+        val shellComments = io.hiki.app.comments.LocalShellComments.current
+        val fallbackCount = switchMotion?.takeIf { isOpeningPlaceholder || it.isSwitching }?.memory?.commentsCount
+        val liveCount = shellComments?.current?.openThreads?.size
+        if (!isOpeningPlaceholder && switchMotion != null) {
+            SideEffect { if (pageId != null && liveCount != null) switchMotion.memory.commentsCount = liveCount }
+        }
+        val level = when {
+            pageId == null -> null
+            view != null -> view.levelOf(pageId.value)
+            pageId.value in viewOnlyPages && pageId.value !in lostPages -> "viewOnly"
+            else -> null
+        }
+        PhonePageMenu(
+            page = PhonePageActions(
+                onShare = if (pageId != null && level == null && shareVisible) ({ sharePageId = pageId }) else null,
+                levelText = level?.let { io.hiki.app.sharing.levelTagText(it) },
+                comments = if (pageId == null || shellComments == null) {
+                    null
+                } else {
+                    (liveCount ?: fallbackCount)?.let { count -> PhoneComments(count) { shellComments.toggleAllThreads() } }
+                },
+                onIterations = iterations?.takeIf { pageId != null && it.pageId != null }?.let { it::togglePanel },
+                people = if (pageId == null) {
+                    null
+                } else {
+                    io.hiki.app.presence.facepileModel(presenceViewers, compact = true, showMe)?.let { model -> PhonePeople(model, showMe, changeShowMe) }
+                },
+            ),
+            undoRedo = undoRedo,
+        )
     }
 
     val currentPath = currentPageId?.let { PageTreeEdits.pathTo(tree, it) }.orEmpty()
@@ -1578,11 +1615,11 @@ fun AppShell(
                     val compact = maxWidth < SidebarMetrics.CompactWidthThreshold
                     if (iterations != null) SideEffect { iterations.phone = compact }
                     if (compact) {
-                        CompactShell(contentState, actions, host, currentTitle, undoRedo, { shareAndSync(true) }, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, outlineHost = outlineHost)
+                        CompactShell(contentState, actions, host, currentTitle, syncButton, phonePageMenu, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, outlineHost = outlineHost)
                         HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
                     } else {
                         // The snackbar sits at the bottom of the content area.
-                        WideShell(contentState, shownTree, actions, settings, host, breadcrumbs, undoRedo, { shareAndSync(false) }, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, floatingInbox = maxWidth < io.hiki.app.inbox.InboxMetrics.FloatingBelowWidth, outlineHost = outlineHost) {
+                        WideShell(contentState, shownTree, actions, settings, host, breadcrumbs, undoRedo, shareAndSync, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, floatingInbox = maxWidth < io.hiki.app.inbox.InboxMetrics.FloatingBelowWidth, outlineHost = outlineHost) {
                             HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
                         }
                     }
@@ -2280,8 +2317,8 @@ private fun CompactShell(
     actions: SidebarActions,
     host: SidebarHost,
     currentTitle: String?,
-    undoRedo: UndoRedoState,
     syncButton: @Composable () -> Unit,
+    pageMenu: @Composable () -> Unit,
     pageContent: @Composable (PageContentPlacement) -> Unit,
     sidebarModifier: Modifier,
     typesHeader: TypesHeaderModel?,
@@ -2378,7 +2415,7 @@ private fun CompactShell(
             },
             actions = {
                 syncButton()
-                UndoRedoButtons(undoRedo)
+                pageMenu()
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
         )

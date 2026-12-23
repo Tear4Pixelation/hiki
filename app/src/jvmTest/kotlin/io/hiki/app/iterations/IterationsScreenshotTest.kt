@@ -98,7 +98,9 @@ class IterationsScreenshotTest {
                     HikiApp(SessionState.Ready(session), remember { ShellShortcuts() }, preferences = preferences, sidebarIdentity = PlainSidebarIdentity("Team wiki"))
                 }
             }
-            waitForTag(IterationsTestTags.TOP_BAR_BUTTON)
+            waitUntil(timeoutMillis = 10_000) {
+                listOf(IterationsTestTags.TOP_BAR_BUTTON, io.hiki.app.shell.PHONE_PAGE_MENU_TAG).any { tag -> onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            }
             steps(pageId)
             repeat(5) {
                 Thread.sleep(100)
@@ -117,7 +119,14 @@ class IterationsScreenshotTest {
     private fun outline(pageId: PageId) = IterationsTestTags.row(IterationId("demo-i2-${pageId.value}"))
 
     private fun DesktopComposeUiTest.openList(pageId: PageId) {
-        onNodeWithTag(IterationsTestTags.TOP_BAR_BUTTON).performClick()
+        if (onAllNodesWithTag(IterationsTestTags.TOP_BAR_BUTTON).fetchSemanticsNodes().isNotEmpty()) {
+            onNodeWithTag(IterationsTestTags.TOP_BAR_BUTTON).performClick()
+        } else {
+            // Phones: in the top bar's ⋮.
+            onNodeWithTag(io.hiki.app.shell.PHONE_PAGE_MENU_TAG).performClick()
+            waitForIdle()
+            onAllNodes(androidx.compose.ui.test.hasText("Iterations"))[0].performClick()
+        }
         waitForTag(outline(pageId))
     }
 

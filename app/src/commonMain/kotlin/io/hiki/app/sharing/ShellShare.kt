@@ -207,7 +207,7 @@ fun ViewAsBanner(view: ViewAsSession, onExit: () -> Unit, horizontalPadding: Dp,
 fun LevelTag(level: String, modifier: Modifier = Modifier) {
     val edit = levelOfWire(level) >= io.hiki.core.access.AccessLevel.Edit
     ShareTag(
-        text = if (level == "viewOnly") "View only" else levelLabel(level),
+        text = levelTagText(level),
         tone = if (edit) TagTone.Primary else TagTone.Neutral,
         icon = if (edit) ShareSymbols.Edit else ShareSymbols.Visibility,
         modifier = modifier.testTag("level-tag"),
@@ -302,3 +302,6 @@ class SessionShellSharing(
 
     override fun copyText(text: String) = copy(text)
 }
+
+/** What a [LevelTag] says (the phone's top-bar menu shows it as text). */
+internal fun levelTagText(level: String): String = if (level == "viewOnly") "View only" else levelLabel(level)

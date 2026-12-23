@@ -31,14 +31,7 @@ fun CommentsTopBarButton(shell: ShellComments, compact: Boolean, modifier: Modif
     val colors = MaterialTheme.colorScheme
     val on = shell.panelOpen || comments?.sheet == CommentsSheet.All
     val label = "Comments · $count open"
-    val toggle = {
-        if (on) {
-            shell.panelOpen = false
-            if (comments?.sheet == CommentsSheet.All) comments.sheet = null
-        } else {
-            shell.panelOpen = true
-        }
-    }
+    val toggle = shell::toggleAllThreads
     CommentsTooltip(label) {
         if (compact) {
             IconButton(
@@ -60,5 +53,16 @@ fun CommentsTopBarButton(shell: ShellComments, compact: Boolean, modifier: Modif
                 Text(count.toString(), style = MaterialTheme.typography.labelLarge)
             }
         }
+    }
+}
+
+/** Opens the panel (phones: every thread in the sheet), or closes it. */
+internal fun ShellComments.toggleAllThreads() {
+    val comments = current
+    if (panelOpen || comments?.sheet == CommentsSheet.All) {
+        panelOpen = false
+        if (comments?.sheet == CommentsSheet.All) comments.sheet = null
+    } else {
+        panelOpen = true
     }
 }

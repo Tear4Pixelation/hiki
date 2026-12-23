@@ -46,8 +46,8 @@ internal fun PopoverFocusSink(editor: PageEditorState, guard: PopoverKeyGuard?, 
     )
     // The link picker (Ctrl/Cmd+K: editor.isLinkPickerOpen; the context menu's Link…: [linkPickerOpen]) links the block
     // field's selection: the field keeps its focus and selection while it is open (its keys are still dropped by the
-    // guard), exactly as before.
-    val claimed = guard.isClaimed && !editor.isLinkPickerOpen && !linkPickerOpen
+    // guard), exactly as before. So do the formatting bar's own menus: the bar and its menus are gone without a selection.
+    val claimed = guard.isClaimed && !guard.keepsSelection && !editor.isLinkPickerOpen && !linkPickerOpen
     LaunchedEffect(claimed) {
         if (claimed) {
             // Only the editor's own text field gives its focus up: never a picker's search field or any other field.

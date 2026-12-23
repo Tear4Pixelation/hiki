@@ -44,12 +44,12 @@ import io.hiki.core.markdown.BlockKind
  */
 
 /** Width of the slash menu. */
-private val SlashMenuWidth = 240.dp
+internal val SlashMenuWidth = 240.dp
 
 /** Width of the page picker (as the formatting bar's link picker). */
 private val PagePickerWidth = HikiMenuDefaults.MaxWidth
 
-private val SlashMenuMaxHeight = 400.dp
+internal val SlashMenuMaxHeight = 400.dp
 private val PagePickerMaxHeight = 480.dp
 
 /** Space between the caret's line and the menu. */
@@ -282,7 +282,7 @@ internal fun InlineMenuOverlay(
 }
 
 /** A slash menu entry's group (core's commands and the app's share the groups). */
-private val InlineMenuEntry.slashGroup: io.hiki.core.editing.SlashCommandGroup?
+internal val InlineMenuEntry.slashGroup: io.hiki.core.editing.SlashCommandGroup?
     get() = when (this) {
         is InlineMenuEntry.Command -> command.group
         is InlineMenuEntry.AppCommand -> command.group
@@ -290,7 +290,7 @@ private val InlineMenuEntry.slashGroup: io.hiki.core.editing.SlashCommandGroup?
     }
 
 /** An app command's icon. */
-private val AppSlashCommand.icon
+internal val AppSlashCommand.icon
     get() = when (this) {
         AppSlashCommand.Database -> io.hiki.app.icons.DatabaseSymbols.TableRows
         AppSlashCommand.LinkProperty -> io.hiki.app.icons.DatabaseSymbols.DatasetLinked
@@ -304,7 +304,7 @@ private val AppSlashCommand.icon
     }
 
 /** The slash command's icon: the block kind's (as in "Turn into"), a new page, or a link. */
-private val SlashCommand.icon
+internal val SlashCommand.icon
     get() = when (this) {
         SlashCommand.Page -> EditorSymbols.NoteAdd
         SlashCommand.LinkToPage -> EditorSymbols.Link
@@ -312,7 +312,7 @@ private val SlashCommand.icon
     }
 
 /** The Markdown that gives the same result when typed, shown as the item's trailing text. */
-private val SlashCommand.shortcut: String?
+internal val SlashCommand.shortcut: String?
     get() = when (this) {
         SlashCommand.Text, SlashCommand.Page -> null
         SlashCommand.LinkToPage -> "[["

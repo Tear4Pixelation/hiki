@@ -143,10 +143,14 @@ object AppSlashMenu {
             .mapNotNull { command -> score(command, query)?.let { command to it } }
         if (app.isEmpty()) return core.map { InlineMenuEntry.Command(it) }
         val ranked = core.mapIndexed { index, command -> RankedEntry(InlineMenuEntry.Command(command), command.group, SlashMenu.matchScore(command, query) ?: 0, index) } +
-            app.map { (command, score) -> RankedEntry(InlineMenuEntry.AppCommand(command), command.group, score, SlashCommand.entries.size + command.ordinal) }
+            app.map { (command, score) -> RankedEntry(InlineMenuEntry.AppCommand(command), command.group, score, orderOf(command)) }
         val bestByGroup = ranked.groupBy { it.group }.mapValues { (_, members) -> members.minOf { it.score } }
         return ranked.sortedWith(compareBy({ bestByGroup.getValue(it.group) }, { it.group.ordinal }, { it.score }, { it.order })).map { it.entry }
     }
+
+    /** Images lead their group (user decision 2026-12-23: the most used on a phone); the others follow core's commands. */
+    private fun orderOf(command: AppSlashCommand): Int =
+        if (command == AppSlashCommand.Image) -1 else SlashCommand.entries.size + command.ordinal
 
     private data class RankedEntry(val entry: InlineMenuEntry, val group: SlashCommandGroup, val score: Int, val order: Int)
 

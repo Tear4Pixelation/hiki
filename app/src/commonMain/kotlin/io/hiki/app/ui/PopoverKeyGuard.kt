@@ -32,27 +32,38 @@ import kotlinx.coroutines.launch
 class PopoverKeyGuard {
     private var claims by mutableIntStateOf(0)
 
+    /** Those of [claims] whose popover acts on the editor's selection, which only a focused field keeps. */
+    private var selectionClaims by mutableIntStateOf(0)
+
     val isClaimed: Boolean get() = claims > 0
 
-    internal fun claim() {
+    /** The editor's field keeps its focus, and with it the selection, although its keys are claimed. */
+    val keepsSelection: Boolean get() = selectionClaims > 0
+
+    internal fun claim(keepsSelection: Boolean) {
         claims++
+        if (keepsSelection) selectionClaims++
     }
 
-    internal fun release() {
+    internal fun release(keepsSelection: Boolean) {
         claims = (claims - 1).coerceAtLeast(0)
+        if (keepsSelection) selectionClaims = (selectionClaims - 1).coerceAtLeast(0)
     }
 }
 
 /** The page editor's guard (null outside an editor: nothing to guard). */
 val LocalPopoverKeyGuard = staticCompositionLocalOf<PopoverKeyGuard?> { null }
 
-/** Claims the surrounding editor's keys while this composable is shown. */
+/**
+ * Claims the surrounding editor's keys while this composable is shown. [keepsSelection]: it acts on the editor's
+ * selection (the formatting bar's menus), so the field keeps its focus ([PopoverKeyGuard.keepsSelection]).
+ */
 @Composable
-fun ClaimEditorKeys() {
+fun ClaimEditorKeys(keepsSelection: Boolean = false) {
     val guard = LocalPopoverKeyGuard.current ?: return
-    DisposableEffect(guard) {
-        guard.claim()
-        onDispose { guard.release() }
+    DisposableEffect(guard, keepsSelection) {
+        guard.claim(keepsSelection)
+        onDispose { guard.release(keepsSelection) }
     }
 }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -19,11 +20,13 @@ import androidx.compose.ui.unit.dp
 import io.hiki.app.editor.CommentBarAction
 import io.hiki.app.editor.EditorGeometry
 import io.hiki.app.editor.FormattingBar
+import io.hiki.app.editor.FormattingBarDock
 import io.hiki.app.editor.InlineMenuAnchor
 import io.hiki.app.editor.InlineMenuOverlay
 import io.hiki.app.editor.LinkPickerMenu
 import io.hiki.app.editor.LinkablePage
 import io.hiki.app.editor.PageEditorState
+import io.hiki.app.editor.onScreenKeyboardInsetIn
 import kotlin.math.roundToInt
 
 /** Test tag of the formatting bar over an edited canvas card. */
@@ -51,14 +54,20 @@ internal fun BoxScope.CanvasCardTools(
     // The `[[` menu offers the workspace's pages, as in a page (PageEditor sets the same).
     SideEffect { editor.linkCandidates = pages }
     if (phone) {
+        val dock = remember(editor) { FormattingBarDock(offersInsert = false) }
         FormattingBar(
             editor = editor,
             pages = pages,
             compact = true,
+            dock = dock,
             onUndo = onUndo,
             onRedo = onRedo,
             comment = comment,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).testTag(CANVAS_FORMATTING_BAR_TAG),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = onScreenKeyboardInsetIn(box()))
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .testTag(CANVAS_FORMATTING_BAR_TAG),
         )
     } else if (editor.hasSelection && editor.activeBlockId != null) {
         Box(

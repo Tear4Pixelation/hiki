@@ -58,7 +58,8 @@
     (`visibility_off`, "Others don't see you on pages"); choosing it flips the setting, with the snackbar "Others no
     longer see you on pages" / "Others can see you on pages again". Under it the note "Only people who can open this
     page see who's here."
-  - phone: a modal bottom sheet "On this page" with the same note as its lede, 56 dp rows with 40 dp avatars, and
+  - phone, since 2026-12-23: the same groups in the top bar's ⋮ (ui-formatting-bar.md "The phone's top bar"); before that:
+    a modal bottom sheet "On this page" with the same note as its lede, 56 dp rows with 40 dp avatars, and
     the setting as a switch row at the bottom ("Show others when I'm on a page", "You still see them either way").
 - **Joining** scales the new avatar in (250 ms, emphasized); leaving just removes it. Reduced motion: no animation.
 - **Accessibility:** the control is one button labelled "On this page: Anna Novak, Ben Hartmann, Mira Okafor"; the

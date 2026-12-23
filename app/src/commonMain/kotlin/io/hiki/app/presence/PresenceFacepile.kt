@@ -73,6 +73,7 @@ import io.hiki.app.ui.menu.HikiMenu
 import io.hiki.app.ui.menu.HikiMenuColors
 import io.hiki.app.ui.menu.HikiMenuDefaults
 import io.hiki.app.ui.menu.HikiMenuPlacement
+import io.hiki.app.ui.menu.HikiMenuScope
 
 /*
  * The facepile (hiki/docs/ui-presence.md, alternative A, approved by the user 2026-11-18; reference
@@ -337,55 +338,69 @@ private fun PresenceTooltip(text: String, modifier: Modifier, content: @Composab
 /** The desktop list: the vibrant menu, end-aligned 4 dp under the button. */
 @Composable
 private fun PresenceMenu(model: FacepileModel, expanded: Boolean, showMe: Boolean, onShowMeChange: ((Boolean) -> Unit)?, onDismiss: () -> Unit) {
-    val targets = model.everyone.associate { person -> person.id to personCaret(person) }
+    val targets = presenceTargets(model)
     HikiMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         placement = HikiMenuPlacement.BelowEndWithGap,
         leadingSlotWidth = PresenceMetrics.MenuAvatarSize,
         modifier = Modifier.testTag(PresenceTags.MENU),
-    ) {
-        group(label = model.listLabel) {
-            model.everyone.forEach { person ->
-                val target = targets[person.id]
-                if (target == null) {
-                    custom { colors -> PresenceMenuRow(person, colors) }
-                } else {
-                    // RTC R4: a person with a caret is an action, "go to their cursor".
-                    item(
-                        text = person.name,
-                        supportingText = target.where,
-                        leadingIcon = { PresenceAvatar(person, PresenceMetrics.MenuAvatarSize) },
-                        onClick = {
-                            onDismiss()
-                            target.go()
-                        },
-                        modifier = Modifier.semantics { contentDescription = target.label }.testTag(PresenceTags.goTo(person.id)),
-                    )
-                }
+    ) { presenceGroups(model, targets, showMe, onShowMeChange, onDismiss) }
+}
+
+/** Where each person's cursor is, by person id (null: no caret on the page). */
+@Composable
+internal fun presenceTargets(model: FacepileModel): Map<String, CursorTarget?> =
+    model.everyone.associate { person -> person.id to personCaret(person) }
+
+/** Who is on the page and the "Show others" setting, as menu groups (the facepile's menu, the phone's ⋮). */
+internal fun HikiMenuScope.presenceGroups(
+    model: FacepileModel,
+    targets: Map<String, CursorTarget?>,
+    showMe: Boolean,
+    onShowMeChange: ((Boolean) -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    group(label = model.listLabel) {
+        model.everyone.forEach { person ->
+            val target = targets[person.id]
+            if (target == null) {
+                custom { colors -> PresenceMenuRow(person, colors) }
+            } else {
+                // RTC R4: a person with a caret is an action, "go to their cursor".
+                item(
+                    text = person.name,
+                    supportingText = target.where,
+                    leadingIcon = { PresenceAvatar(person, PresenceMetrics.MenuAvatarSize) },
+                    onClick = {
+                        onDismiss()
+                        target.go()
+                    },
+                    modifier = Modifier.semantics { contentDescription = target.label }.testTag(PresenceTags.goTo(person.id)),
+                )
             }
         }
-        group {
-            if (onShowMeChange != null) {
-                item(
-                    text = if (showMe) "They can see you're here" else "You're hidden",
-                    supportingText = if (showMe) "Show others when I'm on a page" else "Others don't see you or your cursor",
-                    leadingIcon = { Icon(if (showMe) ShareSymbols.Visibility else ShareSymbols.VisibilityOff, contentDescription = null, modifier = Modifier.size(HikiMenuDefaults.IconSize)) },
-                    onClick = {
-                        onShowMeChange(!showMe)
-                        onDismiss()
-                    },
-                    modifier = Modifier.testTag(PresenceTags.TOGGLE),
-                )
-            }
-            custom { colors ->
-                Text(
-                    text = if (LocalPageCarets.current != null) PRESENCE_MENU_NOTE else PRESENCE_NOTE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.itemIcon,
-                    modifier = Modifier.padding(start = HikiMenuDefaults.ItemHorizontalPadding, end = HikiMenuDefaults.ItemHorizontalPadding, top = 6.dp, bottom = 8.dp),
-                )
-            }
+    }
+    group {
+        if (onShowMeChange != null) {
+            item(
+                text = if (showMe) "They can see you're here" else "You're hidden",
+                supportingText = if (showMe) "Show others when I'm on a page" else "Others don't see you or your cursor",
+                leadingIcon = { Icon(if (showMe) ShareSymbols.Visibility else ShareSymbols.VisibilityOff, contentDescription = null, modifier = Modifier.size(HikiMenuDefaults.IconSize)) },
+                onClick = {
+                    onShowMeChange(!showMe)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag(PresenceTags.TOGGLE),
+            )
+        }
+        custom { colors ->
+            Text(
+                text = if (LocalPageCarets.current != null) PRESENCE_MENU_NOTE else PRESENCE_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.itemIcon,
+                modifier = Modifier.padding(start = HikiMenuDefaults.ItemHorizontalPadding, end = HikiMenuDefaults.ItemHorizontalPadding, top = 6.dp, bottom = 8.dp),
+            )
         }
     }
 }
@@ -400,7 +415,7 @@ const val PRESENCE_MENU_NOTE = "Only people who can open this page see who's her
 const val PRESENCE_SHEET_LEDE = "Tap someone to go to their cursor. Only people who can open this page see who's here."
 
 /** A list row's way to a person's cursor (RTC R4): the subline, the accessible label, and the action. */
-private class CursorTarget(val where: String, val label: String, val go: () -> Unit)
+internal class CursorTarget(val where: String, val label: String, val go: () -> Unit)
 
 /** [person]'s cursor if they have a caret on the page (null: a static row, "Viewing now"). */
 @Composable

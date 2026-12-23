@@ -1,5 +1,11 @@
 package io.hiki.app.ui.menu
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalWindowInfo
+import io.hiki.app.platform.onScreenKeyboardBottomInset
 import io.hiki.app.ui.ClaimEditorKeys
 import io.hiki.app.ui.LocalInputModality
 import io.hiki.app.ui.trackInputModality
@@ -475,11 +481,13 @@ fun HikiMenu(
      * the menu's highlight, docs/ui-find-replace.md §3.2). A click outside still dismisses it.
      */
     focusable: Boolean = true,
+    /** Hiki: over a page editor, its text selection stays while the menu is open (the formatting bar's menus). */
+    keepsEditorSelection: Boolean = false,
     content: HikiMenuScope.() -> Unit,
 ) {
     if (!expanded) return
     // Over a page editor, the menu's keys never reach the block under it (io.hiki.app.ui.PopoverKeyGuard).
-    ClaimEditorKeys()
+    ClaimEditorKeys(keepsSelection = keepsEditorSelection)
     val density = LocalDensity.current
     val positionProvider = remember(offset, placement, density) {
         when {
@@ -488,8 +496,22 @@ fun HikiMenu(
             else -> PlacedPositionProvider(placement, with(density) { placement.gap.roundToPx() })
         }
     }
+    // The on-screen keyboard covers the window's bottom: the menu opens in what is left, scrolling if it is taller.
+    val keyboardInset = onScreenKeyboardBottomInset()
+    val keyboardInsetPx = with(density) { keyboardInset.roundToPx() }
+    val visiblePositionProvider = remember(positionProvider, keyboardInsetPx) {
+        if (keyboardInsetPx == 0) positionProvider else AboveKeyboardPositionProvider(positionProvider, keyboardInsetPx)
+    }
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    var anchorTop by remember { mutableStateOf<Dp?>(null) }
+    if (keyboardInset > 0.dp) Spacer(Modifier.onGloballyPositioned { anchorTop = with(density) { it.positionInWindow().y.toDp() } })
+    val maxHeight = if (keyboardInset > 0.dp) {
+        menuMaxHeightAboveKeyboard(windowHeight, keyboardInset, anchorTop.takeIf { offset == null })
+    } else {
+        Dp.Unspecified
+    }
     Popup(
-        popupPositionProvider = positionProvider,
+        popupPositionProvider = visiblePositionProvider,
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = focusable),
     ) {
@@ -499,11 +521,47 @@ fun HikiMenu(
                 style = style,
                 focusFirstItem = focusFirstItem,
                 arrowKeysMoveFocus = arrowKeysMoveFocus,
+                maxHeight = maxHeight,
                 width = width,
                 content = content,
             )
         }
     }
+}
+
+/** Room a menu leaves at the window's top while the keyboard is open: the status bar and the notch. */
+private val MenuTopRoom = 64.dp
+
+/** The least a scrolling menu shows (about two items and a half), even if it covers its anchor then. */
+private val MenuLeastHeight = 128.dp
+
+/**
+ * How tall a menu may be while the on-screen keyboard covers [keyboardInset] of the window: the larger of the room
+ * above its anchor and the room below it, so it covers neither the anchor nor goes under the keyboard. [anchorTop]
+ * null (not known yet, or the menu opens at a point): all that the keyboard leaves.
+ */
+internal fun menuMaxHeightAboveKeyboard(windowHeight: Dp, keyboardInset: Dp, anchorTop: Dp?): Dp {
+    val visibleBottom = windowHeight - keyboardInset
+    val room = if (anchorTop == null) visibleBottom - MenuTopRoom else maxOf(anchorTop - MenuTopRoom, visibleBottom - anchorTop - 48.dp)
+    return room.coerceAtLeast(MenuLeastHeight)
+}
+
+/** [positionProvider] in the window less the [keyboardInset] pixels at its bottom that the on-screen keyboard covers. */
+internal class AboveKeyboardPositionProvider(
+    private val positionProvider: PopupPositionProvider,
+    private val keyboardInset: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = positionProvider.calculatePosition(
+        anchorBounds,
+        IntSize(windowSize.width, (windowSize.height - keyboardInset).coerceAtLeast(0)),
+        layoutDirection,
+        popupContentSize,
+    )
 }
 
 /** Where a [HikiMenu] opens relative to its anchor (start-aligned or top/bottom-aligned, [gap] away). */
@@ -522,6 +580,12 @@ enum class HikiMenuPlacement(val gap: Dp) {
 
     /** 4 dp above, end-aligned (below when it doesn't fit): a button near the end of a bar at the bottom (find's ⋮). */
     AboveEndWithGap(4.dp),
+
+    /**
+     * Above the docked formatting bar, start-aligned with its button and 8 dp from the window's sides (below when it
+     * doesn't fit): 4 dp over the bar, whose own padding above its buttons is 4 dp.
+     */
+    AboveDockedBar(8.dp),
 
     /** Beside the anchor at its end, 4 dp away, top-aligned with it. */
     EndTopAligned(4.dp),
@@ -554,6 +618,7 @@ private class PlacedPositionProvider(private val placement: HikiMenuPlacement, p
                 endAlignedX to (if (belowY + popupContentSize.height <= windowSize.height || aboveY < 0) belowY else aboveY)
             }
             HikiMenuPlacement.Above -> startX to (if (aboveY >= 0) aboveY else belowY)
+            HikiMenuPlacement.AboveDockedBar -> startX.coerceIn(gap.coerceAtMost(maxX), (maxX - gap).coerceAtLeast(gap.coerceAtMost(maxX))) to (if (aboveY >= 0) aboveY else belowY)
             HikiMenuPlacement.AboveEndWithGap -> {
                 val endAlignedX = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
                 endAlignedX to (if (aboveY >= 0) aboveY else belowY)

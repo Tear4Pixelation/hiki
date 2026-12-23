@@ -100,7 +100,6 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
@@ -132,7 +131,6 @@ import io.hiki.app.platform.primaryInputKind
 import io.hiki.app.platform.holdKeyboardForTap
 import io.hiki.app.platform.imeDebugEnabled
 import io.hiki.app.platform.imeDebugLog
-import io.hiki.app.platform.onScreenKeyboardBottomInset
 import io.hiki.app.platform.showsKeyboardFromTap
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.hiki.app.shell.ShellShortcut
@@ -891,15 +889,8 @@ private fun PageEditorBody(    editor: PageEditorState,
     // Touch: the docked bar's top in the box, and how much of the box's bottom it and the keyboard below it cover.
     var dockedBarTop by remember { mutableStateOf<Float?>(null) }
     // The inset counts from the window's bottom: less what lies between the editor's bottom and the window's.
-    val keyboardInset = onScreenKeyboardBottomInset().let { windowInset ->
-        val box = boxCoordinates?.takeIf { it.isAttached }
-        if (windowInset == 0.dp || box == null) {
-            windowInset
-        } else {
-            val belowEditor = box.findRootCoordinates().size.height - box.localToRoot(Offset(0f, box.size.height.toFloat())).y
-            (windowInset - with(LocalDensity.current) { belowEditor.coerceAtLeast(0f).toDp() }).coerceAtLeast(0.dp)
-        }
-    }
+    val keyboardInset = onScreenKeyboardInsetIn(boxCoordinates)
+    val barDock = remember(editor) { FormattingBarDock() }
     // Web: when the on-screen keyboard opens (or Safari pans), the block being edited moves above it and the bar.
     LaunchedEffect(editor, keyboardInset.value.toInt() / 8) {
         if (keyboardInset == 0.dp || !touchMode) return@LaunchedEffect
@@ -1188,6 +1179,8 @@ private fun PageEditorBody(    editor: PageEditorState,
                 // A focusable popover over the page (Remind me, a link's or a formula's popover, a menu) owns the keys:
                 // any that still arrive here (the popover holds no focused node) must not act on the block under it.
                 if (popoverKeys?.isClaimed == true) return@onPreviewKeyEvent true
+                // The + menu's own field has the focus, and handles its keys (Enter, ↑/↓, Esc).
+                if (barDock.isInsertOpen) return@onPreviewKeyEvent false
                 if (contextMenu.handleKey(event, contextMenuGroups())) return@onPreviewKeyEvent true
                 // The title has its own menu (TextFieldContextMenuArea).
                 if (event.isContextMenuKey() && !editor.titleFocused && editor.hasFocus) {
@@ -1753,10 +1746,12 @@ private fun PageEditorBody(    editor: PageEditorState,
             )
         }
         if (touchMode && editor.blockSelect == null) {
+            val dockedCompact = editorWidth != Dp.Unspecified && editorWidth < DockedBarSinglePageWidth
             FormattingBar(
                 editor = toolsEditor,
                 pages = linkablePages,
-                compact = compactBar,
+                compact = dockedCompact,
+                dock = barDock,
                 onUndo = { historyStep(ShellShortcut.Undo) },
                 onRedo = { historyStep(ShellShortcut.Redo) },
                 comment = commentBar,
@@ -1764,7 +1759,7 @@ private fun PageEditorBody(    editor: PageEditorState,
                     .align(Alignment.BottomCenter)
                     // Above the on-screen keyboard (web: the iPad's keyboard covers the canvas; 0 elsewhere).
                     .padding(bottom = keyboardInset)
-                    .padding(16.dp)
+                    .padding(horizontal = if (dockedCompact) 8.dp else 16.dp, vertical = if (isOnScreenKeyboardShown()) 8.dp else 16.dp)
                     .onGloballyPositioned { bar -> dockedBarTop = boxCoordinates?.takeIf { it.isAttached }?.localPositionOf(bar, Offset.Zero)?.y },
             )
         }
@@ -2003,6 +1998,8 @@ private fun PageEditorBody(    editor: PageEditorState,
             anchor = { inlineMenuAnchor(toolsEditor, toolsGeometry, listState, boxCoordinates) },
             bottomLimit = { if (touchMode) dockedBarTop else null },
         )
+        // The docked bar's +: over the blocks and the bar, so a tap on either closes it.
+        if (touchMode && editor.blockSelect == null) InsertMenuOverlay(toolsEditor, barDock) else SideEffect { barDock.closeInsert() }
         HikiContextMenuPopup(contextMenu, if (contextMenu.isOpen) contextMenuGroups() else emptyList())
         imageInsertion.dialog?.let { dialog -> io.hiki.app.images.ImageInsertionDialog(dialog) }
         InlineFormulaOverlays(toolsEditor, toolsGeometry, listState, boxCoordinates, linkablePages, onOpenPage)

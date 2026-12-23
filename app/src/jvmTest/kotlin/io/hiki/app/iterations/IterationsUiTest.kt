@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import io.hiki.app.shell.PHONE_PAGE_MENU_TAG
 import io.hiki.app.HikiApp
 import io.hiki.app.SessionState
 import io.hiki.app.data.HikiSession
@@ -84,7 +85,17 @@ class IterationsUiTest {
     private fun ComposeUiTest.showApp(session: HikiSession) {
         setContent { WithFakeIterations { HikiApp(SessionState.Ready(session), androidx.compose.runtime.remember { ShellShortcuts() }, sidebarIdentity = PlainSidebarIdentity("Team wiki")) } }
         waitForIdle()
-        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(IterationsTestTags.TOP_BAR_BUTTON).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 10_000) {
+            onAllNodesWithTag(IterationsTestTags.TOP_BAR_BUTTON).fetchSemanticsNodes().isNotEmpty() ||
+                onAllNodesWithTag(PHONE_PAGE_MENU_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Phones: Iterations is in the top bar's ⋮. */
+    private fun ComposeUiTest.openPhoneList() {
+        onNodeWithTag(PHONE_PAGE_MENU_TAG).performClick()
+        waitForText("Iterations")
+        onNodeWithText("Iterations").performClick()
     }
 
     private fun ComposeUiTest.waitForTag(tag: String) = waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
@@ -247,7 +258,7 @@ class IterationsUiTest {
     fun phoneDialogsDockToTheBottom() = runDesktopComposeUiTest(width = 400, height = 800) {
         val (session, pageId) = session()
         showApp(session)
-        onNodeWithTag(IterationsTestTags.TOP_BAR_BUTTON).performClick()
+        openPhoneList()
         waitForTag(row(pageId, "i2"))
         onNodeWithTag(IterationsTestTags.NOW_SAVE).performClick()
         waitForTag(IterationDialogTags.SAVE)
@@ -277,7 +288,7 @@ class IterationsUiTest {
     fun phonesShowTheListFullScreenAndTheOldViewWithABackBar() = runDesktopComposeUiTest(width = 400, height = 800) {
         val (session, pageId) = session()
         showApp(session)
-        onNodeWithTag(IterationsTestTags.TOP_BAR_BUTTON).performClick()
+        openPhoneList()
         waitForTag(IterationsTestTags.PHONE_LIST)
         onNodeWithTag(IterationsTestTags.PANEL).assertDoesNotExist()
         waitForTag(row(pageId, "i2"))
@@ -293,7 +304,7 @@ class IterationsUiTest {
         onNodeWithTag(IterationsTestTags.BANNER).assertDoesNotExist()
         onNodeWithTag(IterationsTestTags.CLOSE).performClick()
         waitGone(IterationsTestTags.PHONE_LIST)
-        onNodeWithTag(IterationsTestTags.TOP_BAR_BUTTON).assertExists()
+        onNodeWithTag(PHONE_PAGE_MENU_TAG).assertExists()
         assertEquals(pageTexts, texts(session))
     }
 }

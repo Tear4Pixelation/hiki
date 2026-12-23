@@ -42,6 +42,7 @@ import io.hiki.core.editing.MathBlockBody
 import io.hiki.core.text.TextDiff
 import io.hiki.core.editing.InlineTrigger
 import io.hiki.core.editing.SlashCommand
+import io.hiki.core.editing.SlashCommandGroup
 import io.hiki.core.editing.SlashMenu
 import io.hiki.core.editing.TextWithSelection
 import io.hiki.core.embeds.InlineFormula
@@ -454,24 +455,40 @@ class PageEditorState internal constructor(
     private val inlineMenuEntriesState = derivedStateOf {
         val menu = inlineMenu ?: return@derivedStateOf emptyList()
         when (menu.type) {
-            InlineMenuType.Slash -> AppSlashMenu.entries(menu.query).filter { entry ->
-                when {
-                    entry !is InlineMenuEntry.AppCommand -> true
-                    // Inside an embed (docs/embeds.md §5 A): images and databases show there as a pointer to the source
-                    // (v1), so they aren't inserted there; `/embed` is, through the host page's embeds (cycles refused).
-                    entry.command == AppSlashCommand.Image -> images != null && embedEdge == null
-                    // A canvas is a subpage of this page: not from inside an embed (that would be the source's).
-                    entry.command == AppSlashCommand.Canvas -> embedEdge == null
-                    entry.command == AppSlashCommand.Embed -> (embeds ?: embedEdge?.hostEmbeds)?.canCreateEmbeds == true
-                    // Inside an embed a comment is the source page's (§6.1): its own route, not this one.
-                    entry.command == AppSlashCommand.Comment -> canComment && embedEdge == null
-                    else -> !entry.command.needsDatabases || (databases != null && embedEdge == null)
-                }
-            }
+            InlineMenuType.Slash -> slashEntries(menu.query)
             InlineMenuType.PageLink -> PagePicker.entries(linkCandidates, menu.query, pageId, recentPageIds)
             InlineMenuType.Tag -> TagSuggestions.entries(tagCandidates, menu.query)
         }.let { entries -> if (isTypeDescription) entries.filterNot(::createsSubpage) else entries }
     }
+
+    /** The slash commands matching [query] that this page offers. */
+    private fun slashEntries(query: String): List<InlineMenuEntry> = AppSlashMenu.entries(query).filter { entry ->
+        when {
+            entry !is InlineMenuEntry.AppCommand -> true
+            // Inside an embed (docs/embeds.md §5 A): images and databases show there as a pointer to the source
+            // (v1), so they aren't inserted there; `/embed` is, through the host page's embeds (cycles refused).
+            entry.command == AppSlashCommand.Image -> images != null && embedEdge == null
+            // A canvas is a subpage of this page: not from inside an embed (that would be the source's).
+            entry.command == AppSlashCommand.Canvas -> embedEdge == null
+            entry.command == AppSlashCommand.Embed -> (embeds ?: embedEdge?.hostEmbeds)?.canCreateEmbeds == true
+            // Inside an embed a comment is the source page's (§6.1): its own route, not this one.
+            entry.command == AppSlashCommand.Comment -> canComment && embedEdge == null
+            else -> !entry.command.needsDatabases || (databases != null && embedEdge == null)
+        }
+    }
+
+    /**
+     * The docked bar's + menu (docs/ui-formatting-bar.md "Insert"): the slash commands matching [query]; with nothing
+     * typed, what is inserted comes first (the block kinds are in "Turn into" too).
+     */
+    fun insertMenuEntries(query: String): List<InlineMenuEntry> {
+        val offered = slashEntries(query).let { entries -> if (isTypeDescription) entries.filterNot(::createsSubpage) else entries }
+        return if (query.isBlank()) offered.sortedBy { it.slashGroup != SlashCommandGroup.Insert } else offered
+    }
+
+    /** Whether + can insert here: a block is being edited, and it isn't code or math (`/` opens nothing there either). */
+    val canInsert: Boolean
+        get() = !readOnly && activeBlockId?.let { blocks.getOrNull(indexOf(it)) }?.let { !BlockSyntax.of(it.text).kind.isFenced } == true
 
     /** `/page`, `/canvas` and "Create page": not offered on a type's description ([isTypeDescription]). */
     private fun createsSubpage(entry: InlineMenuEntry): Boolean =
@@ -1710,6 +1727,23 @@ class PageEditorState internal constructor(
         return true
     }
 
+    /**
+     * Whether the active block, or a selected one, is indented: a list level, or inside a quote or callout (a callout's
+     * own header is not inside it). The docked bar's Indent offers Outdent then.
+     */
+    val isIndented: Boolean
+        get() {
+            if (readOnly) return false
+            selectionBounds?.takeIf { multiSelection != null }?.let { bounds ->
+                return (bounds.startIndex..bounds.endIndex).any { index -> (blockSyntaxesState.value.getOrNull(index)?.indentLevel ?: 0) > 0 }
+            }
+            val index = activeBlockId?.let(::indexOf)?.takeIf { it >= 0 } ?: return false
+            val syntax = blockSyntaxesState.value.getOrNull(index) ?: return false
+            if (syntax.kind.isFenced) return false
+            val around = containerStructure.getOrNull(index).orEmpty().filterNot { it.start == index && it.isCallout }
+            return syntax.indentLevel > 0 || around.isNotEmpty()
+        }
+
     /** Tab / Shift+Tab: indents the active list item or the selected ones (docs/editor.md). True if handled. */
     fun indent(outdent: Boolean): Boolean {
         if (readOnly) return true
@@ -2717,6 +2751,25 @@ class PageEditorState internal constructor(
             closeInlineMenu()
             return
         }
+        runMenuEntry(blockId, entry, start, caretOffset)
+    }
+
+    /**
+     * Runs [entry] of the docked bar's + menu at [offset] of the active block: as the slash menu's, but nothing was typed
+     * into the page for it, so there is no trigger or query to replace. One undo step of its own.
+     */
+    fun chooseInsertMenuEntry(entry: InlineMenuEntry, offset: Int) {
+        if (!canInsert) return
+        val blockId = activeBlockId ?: return
+        prepareCommand()
+        val caretOffset = offset.coerceIn(0, blockField.text.length)
+        blockField.edit { selection = FieldRange(caretOffset) }
+        syncFromField()
+        runMenuEntry(blockId, entry, caretOffset, caretOffset)
+    }
+
+    /** Runs a menu's [entry] in [blockId], replacing `[start, caretOffset)` (the typed trigger and query, if any). */
+    private fun runMenuEntry(blockId: BlockId, entry: InlineMenuEntry, start: Int, caretOffset: Int) {
         if (entry is InlineMenuEntry.Command && entry.command == SlashCommand.LinkToPage) {
             switchToPagePicker(blockId, start, caretOffset)
             return
