@@ -30,3 +30,7 @@ internal expect val imeDebugEnabled: Boolean
 
 /** One line in the keyboard debug overlay. Callers check [imeDebugEnabled] first, so building [message] costs nothing when off. */
 internal expect fun imeDebugLog(message: String)
+
+/** Whether an external keyboard is connected, so that there is no on-screen keyboard to hide or show (iOS; else false). */
+@Composable
+internal expect fun isExternalKeyboardConnected(): Boolean

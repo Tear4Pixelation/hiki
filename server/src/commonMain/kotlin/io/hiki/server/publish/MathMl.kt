@@ -125,14 +125,14 @@ object MathMl {
                 is LatexNode.BigOperator -> bigOperator(node)
                 is LatexNode.Matrix -> matrix(node)
                 is LatexNode.Array -> table(node.rows, node.alignment)
-                is LatexNode.Aligned -> table(node.rows, alignment = null, aligned = true)
+                is LatexNode.Aligned -> table(node.rows, alignment = if (node.envName?.startsWith("gather") == true) "c" else null, aligned = true)
                 is LatexNode.Split -> table(node.rows, alignment = null, aligned = true)
                 is LatexNode.Cases -> {
                     out.append("<mrow><mo stretchy=\"true\">{</mo><mtable columnalign=\"left left\">")
                     for ((value, condition) in node.cases) {
-                        out.append("<mtr><mtd>")
+                        out.append("<mtr><mtd class=\"left\">")
                         single(value)
-                        out.append("</mtd><mtd>")
+                        out.append("</mtd><mtd class=\"left\">")
                         single(condition)
                         out.append("</mtd></mtr>")
                     }
@@ -225,6 +225,10 @@ object MathMl {
                     }
                     character.isLetter() -> element("mi", character.toString())
                     character.isWhitespace() -> Unit
+                    // Chrome draws a hyphen as it is, and spaces a bracket like an operator unless told what it is.
+                    character == '-' -> element("mo", "−")
+                    character == '(' || character == '[' -> element("mo", character.toString(), " form=\"prefix\" stretchy=\"false\"")
+                    character == ')' || character == ']' -> element("mo", character.toString(), " form=\"postfix\" stretchy=\"false\"")
                     else -> element("mo", character.toString())
                 }
                 index++
@@ -409,7 +413,12 @@ object MathMl {
             out.append("</mrow>")
         }
 
-        /** A grid; [alignment] an `array` column spec (`lcr`, `|` ignored); [aligned] alternates right/left (`align`). */
+        /**
+         * A grid; [alignment] an `array` column spec (`lcr`, `|` ignored). [aligned]: the lines of an equation (`align`),
+         * columns alternately right and left. Chrome ignores MathML's own alignment and spacing attributes, so the
+         * site's style sheet sets both by class (SiteStyles); the attributes stay for readers without it (feeds), and
+         * Firefox's own row gap goes, or it would add to the style sheet's.
+         */
         private fun table(rows: List<List<LatexNode>>, alignment: String?, aligned: Boolean = false) {
             out.append("<mtable")
             val columns = rows.maxOfOrNull { it.size } ?: 0
@@ -419,12 +428,13 @@ object MathMl {
                 else -> emptyList()
             }
             if (alignments.isNotEmpty()) out.append(" columnalign=\"").append(alignments.joinToString(" ")).append('"')
-            if (aligned) out.append(" displaystyle=\"true\" columnspacing=\"0\"")
+            if (aligned) out.append(" class=\"lines\" displaystyle=\"true\" columnspacing=\"0\" rowspacing=\"0\"")
             out.append('>')
             for (row in rows) {
                 out.append("<mtr>")
-                for (cell in row) {
-                    out.append("<mtd>")
+                for ((column, cell) in row.withIndex()) {
+                    val side = alignments.getOrNull(column)?.takeIf { it != "center" }
+                    out.append(if (side == null) "<mtd>" else "<mtd class=\"$side\">")
                     single(cell)
                     out.append("</mtd>")
                 }

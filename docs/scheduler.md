@@ -89,9 +89,12 @@ There is **no time zone handling** anywhere in server, core or app code; the adm
 1. Types `/remind` (aliases `reminder`, `alarm`, `@remind`) in any block → the slash menu's *Insert* group shows
    **Reminder** (`alarm`) and **Date** (`calendar_today`).
 2. **Reminder** opens the **Remind me** popover at the caret (mockup "Editor → Picker"):
-   - A text field, focused, placeholder "e.g. tomorrow 3 pm, in 2 days, fri 9:00": a small parser for relative and
-     absolute English input ("in 2 days", "in 3 h", "tomorrow", "next week", "mon 9", "12/24", "24 Dec 15:00"),
-     with the parsed result shown under the field ("Fri 5 Dec, 09:00"); Enter accepts.
+   - A text field, focused, placeholder "e.g. tomorrow 15, the 25th, fri 9:30", with the parsed result shown under the
+     field ("Fri 5 Dec, 09:00"); Enter accepts. The parser (`DateTextParser`, 2026-12-23) reads English dates, times and
+     spans in any order, without "in", "on" or "at": "15 tomorrow", "the 25th at 11", "25 dec", "two days", "an hour and
+     a half". Hours are 24-hour ("11" is 11:00, "3" is 03:00) unless am, pm or a part of the day says otherwise; days come
+     before months ("5/6" is 5 June). A number alone is an hour up to 23, a day from 24; "11th" and "the 11" are days. One
+     unknown word or a contradiction ("thu 25 dec") gives no result instead of a guess.
    - **Presets** as menu items with the resolved time as trailing text: *Later today* (now + 3 h, rounded up to the
      hour; hidden after 21:00) · *Tomorrow* 09:00 · *Next week* (Monday 09:00) · *Pick a date and time…*.
    - *Pick a date and time…* swaps the presets for an **M3 docked date picker** (month grid) and an **M3 time input**

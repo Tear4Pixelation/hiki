@@ -686,7 +686,7 @@ private suspend fun healthBody(security: ServerSecurity, webApp: WebAppFiles?, d
  * The release version, reported by `/health`: YY.MM.batch.patch (docs/deploy.md, "Version scheme"). The single source:
  * the build reads it from here for the release archive, the desktop package and the Android version.
  */
-const val SERVER_VERSION: String = "26.12.12.0"
+const val SERVER_VERSION: String = "26.12.13.0"
 
 /**
  * The day [SERVER_VERSION] was released, `yyyy-mm-dd`; bumped with it (docs/deploy.md "Version scheme"). Reported by

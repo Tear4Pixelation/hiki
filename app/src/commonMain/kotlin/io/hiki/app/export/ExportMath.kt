@@ -15,6 +15,7 @@ import com.hrm.latex.renderer.measure.LatexMeasurerState
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import io.hiki.app.editor.MATH_SCALE
 import io.hiki.app.editor.MathCheck
+import io.hiki.app.editor.MathLineSpacing
 import io.hiki.app.editor.MathFonts
 import io.hiki.app.editor.mathConfig
 import io.hiki.core.export.MathImage
@@ -43,7 +44,7 @@ class ExportMathRenderer internal constructor(
     fun render(key: MathKey): MathImage? {
         val source = key.latex.trim()
         if (source.isBlank() || MathCheck.errorOf(source) != null) return null
-        val latex = if (key.display) "\\displaystyle $source" else source
+        val latex = if (key.display) "\\displaystyle ${MathLineSpacing.apply(source)}" else source
         return try {
             val result = exporter.export(latex, InkConfig, ExportConfig(PIXELS_PER_POINT, ImageFormat.PNG, true, 100), false) ?: return null
             val bitmap = result.imageBitmap

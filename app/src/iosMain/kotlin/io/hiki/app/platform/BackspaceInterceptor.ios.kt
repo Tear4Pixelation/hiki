@@ -1,4 +1,4 @@
 package io.hiki.app.platform
 
-// Not verified on a device yet (docs/ios.md): Backspace at the start of a block, on the on-screen keyboard.
+/** The block field's key handler gets Backspace from [AppKeysTextInput], from both keyboards; nothing to intercept. */
 actual fun installBackspaceInterceptor(handler: () -> Boolean): () -> Unit = {}

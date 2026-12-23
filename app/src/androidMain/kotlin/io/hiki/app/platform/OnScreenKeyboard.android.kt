@@ -15,3 +15,6 @@ internal actual fun holdKeyboardForTap() = Unit
 internal actual val imeDebugEnabled: Boolean = false
 
 internal actual fun imeDebugLog(message: String) = Unit
+
+@Composable
+internal actual fun isExternalKeyboardConnected(): Boolean = false

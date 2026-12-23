@@ -96,6 +96,13 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
+        // Enter and Backspace from UIKit's text input: the iOS app's, and compiled into the desktop tests to test it.
+        iosMain {
+            kotlin.srcDir("src/iosTextInput/kotlin")
+        }
+        jvmTest {
+            kotlin.srcDir("src/iosTextInput/kotlin")
+        }
         jvmTest.dependencies {
             implementation(libs.compose.ui.test)
             // MultiEditorFuzzTest opens the server's SyncService on its SQLite driver.

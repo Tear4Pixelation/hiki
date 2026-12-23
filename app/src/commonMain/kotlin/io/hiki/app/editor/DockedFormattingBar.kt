@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import io.hiki.app.icons.CalloutSymbols
 import io.hiki.app.icons.EditorSymbols
 import io.hiki.app.icons.ShareSymbols
+import io.hiki.app.platform.isExternalKeyboardConnected
 import io.hiki.app.platform.holdKeyboardForTap
 import io.hiki.app.platform.onScreenKeyboardBottomInset
 import io.hiki.app.properties.LocalReducedMotion
@@ -176,7 +177,7 @@ internal fun DockedFormattingBar(
         }
         Toolbar(isLeading = false) {
             if (dock.offersInsert) InsertButton(editor, dock)
-            KeyboardButton(editor)
+            if (!isExternalKeyboardConnected()) KeyboardButton(editor)
         }
     }
 }

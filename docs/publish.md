@@ -246,6 +246,11 @@ can't run it (no Compose, no Skia), and has no JS engine for KaTeX.
 - **A fidelity test** (§6.4) compares the MathML in a browser with the app's rendering for the formulas in the
   math test corpus (`MathSyntaxTest`, `MathScreenshotTest`) and lists the differences, so we know how close it is.
 
+**Alignment and line spacing** (2026-12-23): Chrome ignores MathML's `columnalign`, `columnspacing` and `rowspacing`, so
+`=` signs didn't line up there. `MathMl` marks cells `left`/`right` and equation lines `lines`; `SiteStyles` aligns them
+and puts 0.7 em between lines. Minus is U+2212 and brackets carry their `form`, or Chrome draws hyphens and gaps. Checked
+in Chromium and Firefox, not in Safari. Stored pages change when their site is published again.
+
 ### 4.3 Inline formulas, page formulas, embeds
 
 - Inline `$…$` → inline `<math>`; `$$…$$` and math blocks → `display="block"`.

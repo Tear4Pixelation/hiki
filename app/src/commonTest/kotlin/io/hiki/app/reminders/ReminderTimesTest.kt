@@ -81,6 +81,70 @@ class ReminderTimesTest {
         assertNull(parsed("2 fortnights"))
     }
 
+    /** [now] is Thu 3 Dec 2026, 15:00. */
+    private fun assertMeans(year: Int, month: Int, day: Int, hour: Int, minute: Int, vararg texts: String) {
+        for (text in texts) assertEquals(WallTime(CalendarDate(year, month, day), hour, minute), times.parse(text, now), "\"$text\"")
+    }
+
+    @Test
+    fun hoursAre24HourUnlessTheTextSaysOtherwise() {
+        assertMeans(2026, 12, 4, 11, 0, "11", "at 11", "11:00", "11am", "11 a.m.", "11 o'clock", "11 oclock", "tomorrow 11", "fri 11")
+        assertMeans(2026, 12, 4, 3, 0, "3", "tomorrow 3", "3am", "tomorrow at three")
+        assertMeans(2026, 12, 3, 23, 0, "11pm", "11 PM", "11 p.m.", "23", "23:00", "11 in the evening", "tonight at 11")
+        assertMeans(2026, 12, 4, 0, 0, "12am", "0:00", "tomorrow 0")
+        assertMeans(2026, 12, 4, 12, 0, "noon", "12pm", "12")
+        assertMeans(2026, 12, 4, 15, 30, "tomorrow 15:30", "tomorrow 15.30", "15:30 tomorrow", "tomorrow 1530", "tomorrow 15 30", "tomorrow half past 3 pm")
+        assertMeans(2026, 12, 3, 16, 45, "quarter to 17", "16.45", "16 45")
+    }
+
+    @Test
+    fun aDayOfTheMonthIsTheNextOne() {
+        assertMeans(2026, 12, 25, 9, 0, "the 25th", "25th", "on the 25th", "25.", "25", "the 25", "on 25", "fri 25", "friday the 25th")
+        assertMeans(2026, 12, 25, 15, 0, "the 25th at 15", "25th 15:00", "25 15", "3pm on the 25th", "15:00 25th", "the 25th at 3 in the afternoon")
+        assertMeans(2027, 1, 2, 9, 0, "the 2nd", "2nd")
+        assertMeans(2026, 12, 11, 9, 0, "11th", "the 11th", "the 11", "on 11")
+        assertMeans(2026, 12, 11, 11, 0, "11th 11", "the 11th at 11")
+        // Today's still to come, or next month's.
+        assertMeans(2026, 12, 3, 18, 0, "the 3rd at 18")
+        assertMeans(2027, 1, 3, 10, 0, "the 3rd at 10")
+        assertMeans(2027, 1, 5, 9, 0, "the 5th of next month")
+        // The next Friday that is a 13th.
+        assertMeans(2027, 8, 13, 9, 0, "fri 13th")
+    }
+
+    @Test
+    fun datesHaveTheDayBeforeTheMonth() {
+        assertMeans(2026, 12, 25, 9, 0, "25 dec", "25th dec", "dec 25", "december 25th", "25th of December", "25 of dec", "25.12.", "25.12", "25/12", "12/25", "25.12.2026", "25-12-2026", "25/12/26", "2026-12-25", "Fri 25 Dec", "Friday, December 25")
+        assertMeans(2026, 12, 25, 15, 0, "25 dec 15", "25 dec at 3pm", "dec 25 15:00", "at 15 25 dec", "15:00, 25.12.", "25.12.2026 15:00", "25 dec 2026 at 15")
+        assertMeans(2027, 6, 5, 9, 0, "5/6", "5.6.", "5 June")
+        assertMeans(2028, 2, 29, 9, 0, "29 feb")
+    }
+
+    @Test
+    fun daysAndSpansInWords() {
+        assertMeans(2026, 12, 4, 9, 0, "tomorrow morning", "tmr", "tommorow", "tomorow", "Tomorrow.", "tomorrow at")
+        assertMeans(2026, 12, 5, 9, 0, "day after tomorrow", "the day after tomorrow", "saturday", "saterday")
+        assertMeans(2026, 12, 9, 9, 0, "wed", "wendesday", "wednesday", "this wednesday")
+        assertMeans(2026, 12, 3, 20, 0, "tonight", "tonight at 8")
+        assertMeans(2026, 12, 3, 18, 0, "this evening", "evening", "today 18")
+        assertMeans(2026, 12, 11, 9, 0, "friday next week", "next week friday")
+        assertMeans(2026, 12, 3, 16, 30, "an hour and a half", "in 1h30", "1h 30 min", "90 min")
+        assertMeans(2026, 12, 3, 15, 30, "half an hour", "in half an hour")
+        assertMeans(2026, 12, 5, 9, 30, "in 2 days at 9:30", "9:30 in 2 days", "in a couple of days 9:30")
+        assertMeans(2027, 1, 3, 15, 0, "in a month", "1 month")
+    }
+
+    @Test
+    fun anythingElseIsNoDate() {
+        val texts = listOf(
+            "", "the", "at", "in", "in 5", "hello", "call him", "call him the 25th", "maybe friday", "marvelous 5", "sunny", "2026", "123", "32", "32nd", "0th",
+            "24:00", "12:60", "13pm", "0am", "at 25", "30 feb", "31.11.", "13/13", "11 15", "1 2 3", "tomorrow friday saturday", "tomorrow 25", "today tomorrow",
+            "thu 25 dec", "tomorrow, the 9th", "3 days ago", "tomorrow in 2 hours", "dec", "next", "next month", "9 10:00", "tonight at 1", "15 in the morning",
+            "99999999999 days", "100 years", "monday to friday", "25 dec 25", "room 12", "v2.0", "o'clock",
+        )
+        for (text in texts) assertNull(times.parse(text, now), "\"$text\"")
+    }
+
     @Test
     fun labelsAreRelativeToToday() {
         assertEquals("Today, 15:00", times.label(WallTime(CalendarDate(2026, 12, 3), 15, 0), now))

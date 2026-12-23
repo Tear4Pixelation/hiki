@@ -427,3 +427,6 @@ private fun installImeDebugOverlay(): Unit = js(
         log('IME debug on, ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 90));
     }""",
 )
+
+@Composable
+internal actual fun isExternalKeyboardConnected(): Boolean = false

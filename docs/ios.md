@@ -20,6 +20,11 @@ iPhone and iPad, iOS 16 and later. Bundle ID `de.gipflig.hiki` (Android's is `io
   server already accepts for Android.
 - **Servers:** `https://` only, as on Android.
 - **Safe area:** `platformSafeArea` pads the app's root; the keyboard's height goes to `onScreenKeyboardBottomInset`.
+- **Enter and Backspace:** Compose for iOS gives a focused text field's Enter and Backspace to no key handler, from
+  neither keyboard: they arrive as edits. `AppKeysTextInput` (`app/src/iosTextInput`, around the whole app) offers them to
+  the app's handlers first. App code must import `io.hiki.app.platform.onPreviewKeyEvent`, not Compose's, or its handler
+  misses them here. Esc, ⌘+Enter and ⌥+Backspace in a field still don't arrive.
+- **External keyboard:** the formatting bar's Hide keyboard button goes while one is connected (`GCKeyboard`).
 - **Images:** the system photo picker (no permission needed). HEIC photos arrive as JPEG.
 
 ## Building
@@ -61,4 +66,5 @@ The version is `YY.MM.batch` from `SERVER_VERSION`; the build number is the work
 - System notifications for reminders (the snackbar and the Inbox show them, as on Android).
 - Text inside SVG images; dropping images onto a page; installed fonts.
 - "Update Hiki" says to ask the server's admin; it should point to TestFlight or the App Store.
-- To check on a device: Backspace at the start of a block, the formatting bar above the keyboard, hardware keyboards.
+- To check on a device: Backspace in an empty block and at the start of one, Enter in Remind me's field, both with the
+  on-screen and an external keyboard; the formatting bar above the keyboard.

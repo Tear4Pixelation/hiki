@@ -6,6 +6,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
+import io.hiki.app.platform.AppKeysTextInput
 import io.hiki.app.accounts.ClientDatabaseNames
 import io.hiki.app.accounts.HikiAccountBackend
 import io.hiki.app.accounts.IosDatabaseFiles
@@ -152,7 +153,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController(
         // The editor scrolls and docks its bar above the keyboard itself (onScreenKeyboardBottomInset).
         onFocusBehavior = OnFocusBehavior.DoNothing
     },
-) { IosHikiApp() }
+) { AppKeysTextInput { IosHikiApp() } }
 
 @Composable
 private fun IosHikiApp() {

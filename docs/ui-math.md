@@ -54,6 +54,9 @@ Measured on the production web build: +164 KB gzip code, +307 KB gzip fonts, fet
   `x`; a `$$` alone on its line goes with the line). A one-line block whose LaTeX gets a line break (paste) or becomes
   empty takes the fenced form, since `$$a⏎b$$` and `$$$$` would not be math blocks.
 - Display formulas use the same 1.1 × scale against the body size.
+- **Between lines** (2026-12-23): the renderer's fixed 0.2 em is too tight, most of all for fractions in `aligned`.
+  `MathLineSpacing` gives it empty rows between lines: 0.4 em between plain lines, 0.8 em beside a line with something tall
+  (a fraction, integral, sum, matrix). On screen and in PDF export; matrices and `cases` are unchanged.
 
 ## Highlighting
 

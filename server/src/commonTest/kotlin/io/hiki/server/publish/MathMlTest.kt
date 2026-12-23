@@ -30,6 +30,18 @@ class MathMlTest {
     }
 
     @Test
+    fun alignmentAndSpacingWorkWithoutMathMlsAttributes() {
+        val aligned = assertNotNull(MathMl.convert("\\begin{aligned} f(x) &= a - b \\\\ &= \\frac{1}{2} \\end{aligned}", true))
+        assertTrue("<mtable columnalign=\"right left\" class=\"lines\"" in aligned, aligned)
+        assertTrue("<mtr><mtd class=\"right\">" in aligned && "<mtd class=\"left\">" in aligned, aligned)
+        assertTrue("<mo>−</mo>" in aligned, aligned)
+        assertTrue("<mo form=\"prefix\" stretchy=\"false\">(</mo>" in aligned, aligned)
+        val gather = assertNotNull(MathMl.convert("\\begin{gather} a \\\\ b \\end{gather}", true))
+        assertTrue("class=\"lines\"" in gather && "<mtd class" !in gather, gather)
+        assertTrue("<mtd class=\"left\">" in assertNotNull(MathMl.convert("\\begin{cases} 1 & x \\\\ 2 & y \\end{cases}", true)))
+    }
+
+    @Test
     fun unknownCommandsFallBack() {
         assertNull(MathMl.convert("\\someunknownmacro{x}", false))
         assertFalse(MathMl.isSupported("", false))

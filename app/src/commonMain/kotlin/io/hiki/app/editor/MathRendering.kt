@@ -306,7 +306,7 @@ internal fun MathFormula(source: String, config: LatexConfig, modifier: Modifier
     SideEffect { MathFonts.requestOptionalFor(source) }
     val nodes = remember(source) { ParsedFormulas.nodesOf(source) }
     if (nodes == null) {
-        Latex(latex = source, modifier = modifier, config = config)
+        Latex(latex = MathLineSpacing.apply(source), modifier = modifier, config = config)
     } else {
         LatexEditorCanvas(children = nodes, modifier = modifier, config = config, isDarkTheme = isSystemInDarkTheme())
     }
@@ -319,7 +319,7 @@ internal object ParsedFormulas {
 
     fun nodesOf(source: String): List<LatexNode>? {
         if (parsed.containsKey(source)) return parsed[source]
-        val nodes = runCatching { LatexParser().parse(source).children }.getOrNull()
+        val nodes = runCatching { LatexParser().parse(MathLineSpacing.apply(source)).children }.getOrNull()
         if (parsed.size >= CACHE_SIZE) parsed.remove(parsed.keys.first())
         parsed[source] = nodes
         return nodes

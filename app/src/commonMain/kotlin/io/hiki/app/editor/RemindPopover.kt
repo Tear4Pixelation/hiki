@@ -332,7 +332,7 @@ private fun HikiMenuScope.presetGroups(
             colors = colors,
             onMoveHighlight = onMoveHighlight,
             onConfirm = onConfirm,
-            placeholder = "e.g. tomorrow 3 pm, two days, fri 9",
+            placeholder = "e.g. tomorrow 15, the 25th, fri 9:30",
             testTag = "remind-when",
             onEscape = onEscape,
             leadingIcon = PropertySymbols.Event,

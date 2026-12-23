@@ -101,6 +101,8 @@ figure{margin:1em 0}figure.database figcaption{font-weight:600}.as-of{margin:2px
 p.note{color:var(--md-sys-color-on-surface-variant);font-style:italic}
 figure.image img{max-width:100%;height:auto;border-radius:var(--hiki-image-corner)}figure.image figcaption{color:var(--md-sys-color-on-surface-variant);font-size:var(--md-sys-typescale-body-medium-size);margin-top:4px}
 math{font-family:"Latin Modern Math","STIX Two Math",math}math[display=block]{margin:.8em 0;overflow-x:auto;overflow-y:hidden}
+mtd.left{text-align:left;text-align:-webkit-left}mtd.right{text-align:right;text-align:-webkit-right}
+mtable.lines>mtr>mtd{padding:.35em 0}mtable.lines>mtr:first-child>mtd{padding-top:0}mtable.lines>mtr:last-child>mtd{padding-bottom:0}
 .math-block{margin:.8em 0}img.math{vertical-align:middle}img.math-display{display:block;margin:.8em auto}.boxed{border:1px solid;padding:.2em}
 @media (prefers-color-scheme:dark){img.math{filter:invert(1)}}
 .site-index{padding-left:1.2em}
