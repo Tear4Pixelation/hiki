@@ -693,7 +693,7 @@ const val SERVER_VERSION: String = "26.12.13.0"
  * `/health` and the 426 body, and built into every app (`io.hiki.core.HikiRelease`), for "x days out of date"
  * (docs/update-flow.md §4.1).
  */
-const val SERVER_RELEASE_DATE: String = "2026-12-12"
+const val SERVER_RELEASE_DATE: String = "2026-12-23"
 
 /** File name of the M3–M8.4a server database inside the data directory; moved to `workspaces/<id>.db` (A12, M8.4b). */
 const val SERVER_DATABASE_FILE = "hiki-server.db"
