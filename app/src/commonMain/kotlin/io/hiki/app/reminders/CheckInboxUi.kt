@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.hiki.app.files.ConfirmDeleteFileDialog
+import io.hiki.app.files.ShowInFiles
 import io.hiki.app.icons.EditorSymbols
 import io.hiki.app.icons.PropertySymbols
 import io.hiki.app.inbox.InboxItem
@@ -30,13 +32,15 @@ import io.hiki.app.ui.menu.HikiMenuPlacement
 import io.hiki.app.ui.snackbar.HikiSnackbars
 import io.hiki.core.checks.CheckActions
 import io.hiki.core.checks.CheckNames
+import io.hiki.core.files.FileRules
 
 private val CheckButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
 
 /**
  * A check's actions under its Inbox row (docs/scheduler.md §4.3, mockup "Link check"): Revoke (text, `error`) · Keep
  * for an unused link; Expire in 30 days (tonal) · Keep for a link without expiry; Extend 30 days · Let it happen for a
- * link expiring soon or a guest about to be removed; ⋯ → Don't ask again (Q12). A snackbar confirms.
+ * link expiring soon or a guest about to be removed; ⋯ → Don't ask again (Q12). A snackbar confirms. A file on no page
+ * (docs/files.md §5): Delete, which asks first · Keep · Show in Files.
  */
 @Composable
 fun CheckRowActions(item: InboxItem, snackbars: HikiSnackbars?, modifier: Modifier = Modifier) {
@@ -44,10 +48,14 @@ fun CheckRowActions(item: InboxItem, snackbars: HikiSnackbars?, modifier: Modifi
     val facts = item.check ?: return
     var menuOpen by remember { mutableStateOf(false) }
     fun act(action: String, done: String) = reminders.checkAction(facts.check, facts.subjectId, action) { accepted ->
-        snackbars?.post(if (accepted) done else "That didn’t work. Try again from Share.", null)
+        snackbars?.post(if (accepted) done else "That didn’t work. Try again from ${if (facts.check == CheckNames.FILES_UNUSED) "Files" else "Share"}.", null)
     }
     val colors = MaterialTheme.colorScheme
     val buttonModifier = Modifier.height(32.dp)
+    if (facts.check == CheckNames.FILES_UNUSED) {
+        UnusedFileActions(facts.subjectName ?: "This file", facts.subjectId, ::act, modifier)
+        return
+    }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         when (facts.check) {
             CheckNames.LINKS_UNUSED, CheckNames.AGENT_KEYS ->
@@ -85,5 +93,40 @@ fun CheckRowActions(item: InboxItem, snackbars: HikiSnackbars?, modifier: Modifi
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UnusedFileActions(name: String, subjectId: String, act: (action: String, done: String) -> Unit, modifier: Modifier) {
+    val inbox = io.hiki.app.inbox.LocalInbox.current
+    var isDeleting by remember { mutableStateOf(false) }
+    val buttonModifier = Modifier.height(32.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { isDeleting = true }, contentPadding = CheckButtonPadding, modifier = buttonModifier.testTag("check-delete-file")) {
+            Text("Delete", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+        }
+        TextButton(
+            onClick = { act(CheckActions.KEEP, "$name is kept. No reminder for ${FileRules.KEEP_DAYS} days.") },
+            contentPadding = CheckButtonPadding,
+            modifier = buttonModifier.testTag("check-keep"),
+        ) { Text("Keep", style = MaterialTheme.typography.labelLarge) }
+        if (inbox != null) {
+            TextButton(
+                onClick = {
+                    val workspaceId = subjectId.substringBefore('/')
+                    ShowInFiles.request = ShowInFiles.Request(workspaceId, name)
+                    inbox.showWorkspace(workspaceId)
+                },
+                contentPadding = CheckButtonPadding,
+                modifier = buttonModifier.testTag("check-show-file"),
+            ) { Text("Show in Files", style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+    if (isDeleting) {
+        ConfirmDeleteFileDialog(
+            io.hiki.app.files.unusedDeleteText(name),
+            onDelete = { act(CheckActions.DELETE, "File deleted") },
+            onDismiss = { isDeleting = false },
+        )
     }
 }

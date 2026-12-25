@@ -141,6 +141,8 @@ internal class MarkdownStyles(
         InlineStyle.Mention -> SpanStyle(color = linkColor)
         // A date chip styles itself (DateChips.kt); without a view it reads as a link.
         InlineStyle.Date -> SpanStyle(color = linkColor)
+        // A file chip styles itself (docs/ui-files.md); without a view it reads as a link.
+        InlineStyle.File -> SpanStyle(color = linkColor)
         InlineStyle.PageLink ->
             if (brokenLink) {
                 SpanStyle(color = brokenLinkColor, textDecoration = TextDecoration.LineThrough)
@@ -236,10 +238,12 @@ internal class MarkdownStyles(
         mentionSelf: String? = null,
         /** The date chips' colours (docs/scheduler.md §2.6). */
         dateColors: DateChipColors? = null,
+        /** The file chips' colours and text styles (docs/ui-files.md). */
+        fileColors: FileChipColors? = null,
         mathStyle: ((PlacedMath) -> SpanStyle)? = null,
     ): AnnotatedString = buildAnnotatedString {
         val map = chipped?.map
-        if (map == null || (chipped.chips.isEmpty() && chipped.maths.isEmpty() && chipped.links.isEmpty() && chipped.mentions.isEmpty() && chipped.dates.isEmpty())) {
+        if (map == null || (chipped.chips.isEmpty() && chipped.maths.isEmpty() && chipped.links.isEmpty() && chipped.mentions.isEmpty() && chipped.dates.isEmpty() && chipped.files.isEmpty())) {
             append(display.text)
         } else {
             var cursor = 0
@@ -278,6 +282,7 @@ internal class MarkdownStyles(
         chipped?.styleLinks(linkColors) { style, start, end -> addStyle(style, start, end) }
         chipped?.styleMentions(linkColors.link, mentionSelf) { style, start, end -> addStyle(style, start, end) }
         if (dateColors != null) chipped?.styleDates(dateColors) { style, start, end -> addStyle(style, start, end) }
+        if (fileColors != null) chipped?.styleFiles(fileColors) { style, start, end -> addStyle(style, start, end) }
         if (mathStyle != null) chipped?.maths?.forEach { math -> addStyle(mathStyle(math), math.output, math.output + MATH_PLACEHOLDER.length) }
         if (highlight != null && !highlight.isEmpty) {
             addStyle(SpanStyle(background = selectionBackground), shown(highlight.start), shown(highlight.end))

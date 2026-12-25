@@ -24,6 +24,7 @@ import io.hiki.core.model.PageId
 internal object MarkdownExport {
     private val pageLink = Regex("""\[((?:\\.|[^\[\]\\])*)]\(hiki:page/([0-9a-fA-F-]{36})(?: "custom")?\)""")
     private val mention = Regex("""\[((?:\\.|[^\[\]\\])+)]\(hiki:user/[0-9a-fA-F-]{36}\)""")
+    private val fileChip = Regex("""(?<!!)\[((?:\\.|[^\[\]\\])*)]\(hiki:file/[0-9a-fA-F]{32}\)""")
 
     fun export(input: ExportInput): ExportFile {
         val page = input.page
@@ -142,8 +143,10 @@ internal object MarkdownExport {
         // An @mention exports as its plain label, "@Anna Novak" (docs/comments.md §6): no `hiki:` URL leaves the app.
         val withoutDates = if (text.contains("hiki:date/")) io.hiki.core.reminders.DateLinks.plain(text) else text
         val withoutMentions = if (withoutDates.contains("hiki:user/")) mention.replace(withoutDates) { match -> match.groupValues[1] } else withoutDates
-        if (!withoutMentions.contains("hiki:page/")) return withoutMentions
-        return pageLink.replace(withoutMentions) { match ->
+        // A file chip exports as its name (docs/files.md §9): the file isn't included.
+        val withoutFiles = if (withoutMentions.contains("hiki:file/")) fileChip.replace(withoutMentions) { match -> match.groupValues[1] } else withoutMentions
+        if (!withoutFiles.contains("hiki:page/")) return withoutFiles
+        return pageLink.replace(withoutFiles) { match ->
             val label = match.groupValues[1]
             val path = linkTo(PageId(match.groupValues[2].lowercase()))
             if (path != null) "[$label](${encodePath(path)})" else label

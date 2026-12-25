@@ -8,10 +8,13 @@ import io.hiki.core.notifications.NotificationKind
  * state. Pure, so it is tested without Compose.
  */
 
-/** What a group heading is. */
-enum class InboxGroupKind { Page, Account, Invitations }
+/** A finding about a file on no page (docs/files.md §5): it belongs to no page, so to the group "Files". */
+internal val InboxItem.isFileCheck: Boolean get() = check?.check == io.hiki.core.checks.CheckNames.FILES_UNUSED
 
-/** One group of the list: a page (heading opens it), or the "Account" / "Invitations" groups without a page. */
+/** What a group heading is. */
+enum class InboxGroupKind { Page, Files, Account, Invitations }
+
+/** One group of the list: a page (heading opens it), or the "Files" / "Account" / "Invitations" groups without a page. */
 data class InboxGroup(
     val key: String,
     val kind: InboxGroupKind,
@@ -99,6 +102,7 @@ object InboxList {
             val first = firstOfGroup.getValue(groupKey)
             val kind = when {
                 first.pageId != null -> InboxGroupKind.Page
+                first.isFileCheck -> InboxGroupKind.Files
                 first.kind == NotificationKind.Invited -> InboxGroupKind.Invitations
                 else -> InboxGroupKind.Account
             }
@@ -117,6 +121,7 @@ object InboxList {
 
     private fun groupKeyOf(item: InboxItem): String = when {
         item.pageId != null -> "page:${item.workspaceId}:${item.pageId}"
+        item.isFileCheck -> "files:${item.workspaceId}"
         item.kind == NotificationKind.Invited -> "invitations"
         else -> "account"
     }
@@ -166,7 +171,7 @@ object InboxText {
             NotificationKind.NewSignIn -> listOf(InboxTextPart("New sign-in", strong = true)) + listOfNotNull(lead.excerpt?.let { InboxTextPart(" · $it") })
             NotificationKind.ResetLinkCreated -> listOf(InboxTextPart("Password reset link created", strong = true))
             NotificationKind.Reminder -> reminderWhat(lead)
-            NotificationKind.LinkCheck, NotificationKind.GuestCheck, NotificationKind.AgentKeyCheck, NotificationKind.CommentDigest -> checkWhat(lead)
+            NotificationKind.FileCheck, NotificationKind.LinkCheck, NotificationKind.GuestCheck, NotificationKind.AgentKeyCheck, NotificationKind.CommentDigest -> checkWhat(lead)
         }
     }
 
@@ -213,6 +218,11 @@ object InboxText {
                 InboxTextPart(facts.subjectName ?: "A guest", strong = true),
                 InboxTextPart(facts.expiresAt?.let { " will be removed on ${dayText(it)}" } ?: " will be removed soon"),
             )
+            // docs/files.md §5; the check runs weekly, so the days are counted from when the file left its last page.
+            io.hiki.core.checks.CheckNames.FILES_UNUSED -> listOf(
+                InboxTextPart(facts.subjectName ?: "A file", strong = true),
+                InboxTextPart(" hasn’t been on any page for " + unusedFor(facts.lastUsedAt, days)),
+            )
             io.hiki.core.checks.CheckNames.AGENT_KEYS -> listOf(
                 InboxTextPart(facts.subjectName ?: "An agent", strong = true),
                 InboxTextPart(facts.expiresAt?.let { "’s key expires on ${dayText(it)}" } ?: "’s key expires soon"),
@@ -239,6 +249,13 @@ object InboxText {
                 parts += "${facts.opens4Weeks ?: 0} ${if (facts.opens4Weeks == 1) "open" else "opens"} in the last 4 weeks"
         }
         return parts.joinToString(" · ").ifEmpty { null }
+    }
+
+    /** "3 weeks", "a week": how long a file has been on no page ([since], or at least the check's [days]). */
+    private fun unusedFor(since: Long?, days: Int?): String {
+        val passed = since?.let { ((kotlin.time.Clock.System.now().toEpochMilliseconds() - it) / 86_400_000L).toInt() } ?: days ?: io.hiki.core.files.FileRules.UNUSED_AFTER_DAYS
+        val weeks = passed / 7
+        return if (weeks <= 1) "a week" else "$weeks weeks"
     }
 
     private fun dayText(epochMillis: Long): String {

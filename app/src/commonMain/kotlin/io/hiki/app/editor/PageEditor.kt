@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
@@ -482,6 +482,19 @@ private fun PageEditorBody(    editor: PageEditorState,
     }
     // Only an editor with the workspace's files takes pasted, dropped or picked images.
     val insertsImages = pageImages != null && !editor.isTypeDescription && !editor.readOnly
+    // Files of any other type go in as chips (docs/ui-files.md "Adding").
+    val pageFiles = editor.files
+    val fileInsertion = pageFiles?.let { controller ->
+        remember(editor, controller, imageInsertion, insertsImages) {
+            io.hiki.app.files.FileInsertion(controller, imageInsertion.takeIf { insertsImages }, imagePlatform, coroutineScope)
+        }
+    }
+    val takesFiles = insertsImages || (fileInsertion != null && editor.takesFiles)
+    if (pageFiles != null) {
+        ShowsFileChips(pageFiles, editor.pageId) { editor.blocks.map { it.text } }
+        // Their popover and dialogs are drawn over the app, outside this editor: its keys rest meanwhile.
+        if (pageFiles.details != null || pageFiles.dialog != null) io.hiki.app.ui.ClaimEditorKeys()
+    }
     // Where each composed image block is (for presses: it handles its own), and its menu (for its handle).
     val imageRows = remember(editor) { mutableMapOf<BlockId, LayoutCoordinates>() }
     // Embed cards (docs/embeds.md §5): clicks inside are the card's (a caret in the source's blocks, its actions).
@@ -1031,7 +1044,7 @@ private fun PageEditorBody(    editor: PageEditorState,
     /** Files dragged to [windowPosition]: the drop slot, or the placeholder under them (false: not over the blocks). */
     fun trackImageDrop(windowPosition: Offset): Boolean {
         val list = listCoordinates?.takeIf { it.isAttached } ?: return false
-        if (!insertsImages) return false
+        if (!takesFiles) return false
         val position = list.windowToLocal(windowPosition)
         if (position.y < 0f || position.y > list.size.height || position.x < 0f || position.x > list.size.width) {
             imageDropSlot = null
@@ -1067,12 +1080,30 @@ private fun PageEditorBody(    editor: PageEditorState,
             PageEditorState.ImageInsertTarget.AtSlot(imageDropSlot ?: editor.blocks.size)
         }
         endImageDrop()
-        imageInsertion.insert(files, target)
+        if (fileInsertion == null) {
+            imageInsertion.insert(files, target)
+            return
+        }
+        val replaced = target as? PageEditorState.ImageInsertTarget.Replace
+        val slot = (target as? PageEditorState.ImageInsertTarget.AtSlot)?.slot ?: (editor.blocks.indexOfFirst { it.id == placeholder } + 1)
+        fileInsertion.drop(files, editor, slot, replaced)
     }
     // Edit in place (docs/embeds.md §5 A): while the caret is in an embed, the editing tools (formatting bar, slash and
     // inline menus, link picker, popovers, comments' Comment) act on its source's editor, drawn at the embed's blocks.
     val embedTools = editor.embeds?.editingIn?.takeIf { it.geometry != null }
     val toolsEditor = embedTools?.source ?: editor
+
+    /** Whether files pasted now go into the text being edited (a block, a table cell, an embed) or beside a selected image. */
+    fun takesPaste(): Boolean {
+        if (editor.activeBlockId != null || editor.selectedImageId != null) return takesFiles
+        return fileInsertion != null && toolsEditor.takesFiles && (toolsEditor.activeBlockId != null || toolsEditor.editingCell != null)
+    }
+
+    /** Pasted [files]: pictures as image blocks where blocks can go, everything else as chips at the caret. */
+    fun pasteFiles(files: List<io.hiki.app.images.ImageFile>) {
+        val inOwnBlocks = toolsEditor === editor && editor.editingCell == null
+        if (fileInsertion == null) imageInsertion.insert(files) else fileInsertion.paste(files, toolsEditor, takesPictures = inOwnBlocks)
+    }
     val toolsGeometry = embedTools?.geometry ?: geometry
     val toolsComments = if (embedTools != null) comments?.embeddedFor(embedTools.source.pageId) else comments
     val selectionKey: Any? = toolsEditor.activeBlockId?.let { it to toolsEditor.blockField.selection }
@@ -1106,13 +1137,15 @@ private fun PageEditorBody(    editor: PageEditorState,
     val pageCarets = io.hiki.app.presence.LocalPageCarets.current.takeIf { !editor.isTypeDescription }
     val caretLayer = remember(editor) { CaretLayerState() }
     // The web's pastes and drops of files arrive as DOM events (elsewhere this installs nothing).
-    DisposableEffect(editor, insertsImages) {
-        if (!insertsImages) return@DisposableEffect onDispose { }
+    val currentTakesPaste by rememberUpdatedState(::takesPaste)
+    val currentPasteFiles by rememberUpdatedState(::pasteFiles)
+    DisposableEffect(editor, takesFiles, fileInsertion) {
+        if (!takesFiles) return@DisposableEffect onDispose { }
         val remove = io.hiki.app.images.installImageEventListeners(object : io.hiki.app.images.ImageEventListener {
-            override fun acceptsPaste(): Boolean = editor.activeBlockId != null || editor.selectedImageId != null
+            override fun acceptsPaste(): Boolean = currentTakesPaste()
 
             override fun onPasteFiles(files: List<io.hiki.app.images.ImageFile>): Boolean {
-                imageInsertion.insert(files)
+                currentPasteFiles(files)
                 return true
             }
 
@@ -1125,7 +1158,7 @@ private fun PageEditorBody(    editor: PageEditorState,
         onDispose { remove() }
     }
     // The desktop's drops of files arrive as Compose drag-and-drop events.
-    val imageDropTarget = remember(editor) {
+    val imageDropTarget = remember(editor, fileInsertion) {
         object : androidx.compose.ui.draganddrop.DragAndDropTarget {
             override fun onMoved(event: androidx.compose.ui.draganddrop.DragAndDropEvent) {
                 io.hiki.app.images.dragPosition(event, density.density)?.let { trackImageDrop(it) }
@@ -1169,7 +1202,7 @@ private fun PageEditorBody(    editor: PageEditorState,
                 editorWidth = with(density) { coordinates.size.width.toDp() }
             }
             .then(
-                if (!insertsImages) {
+                if (!takesFiles) {
                     Modifier
                 } else {
                     Modifier.dragAndDropTarget(shouldStartDragAndDrop = { event -> io.hiki.app.images.dragCarriesFiles(event) }, target = imageDropTarget)
@@ -1218,12 +1251,13 @@ private fun PageEditorBody(    editor: PageEditorState,
                 }
                 // The @ menu in page text takes its keys before the block does (Enter picks, it doesn't split).
                 if (toolsEditor.mentionKeys?.invoke(event.key) == true) return@onPreviewKeyEvent true
-                // Ctrl+V (Shift+Insert) with images on the clipboard (the desktop's): they go in as image blocks.
+                // Ctrl+V (Shift+Insert) with files or a picture on the clipboard (the desktop's).
                 val pasteKey = (event.isPrimaryModifierPressed && event.key == Key.V) || (event.isShiftPressed && event.key == Key.Insert)
-                if (pasteKey && insertsImages && (editor.activeBlockId != null || editor.selectedImageId != null)) {
-                    val pasted = imagePlatform.clipboardImages()?.filter { io.hiki.app.images.looksLikeImage(it) }
+                if (pasteKey && takesPaste()) {
+                    // Without the workspace's files (tests, older hosts) only pictures go in.
+                    val pasted = imagePlatform.clipboardImages()?.filter { fileInsertion != null || io.hiki.app.images.looksLikeImage(it) }
                     if (!pasted.isNullOrEmpty()) {
-                        imageInsertion.insert(pasted)
+                        pasteFiles(pasted)
                         return@onPreviewKeyEvent true
                     }
                 }
@@ -2028,6 +2062,28 @@ private fun PageEditorBody(    editor: PageEditorState,
         LinkPopoverOverlay(toolsEditor, toolsGeometry, boxCoordinates, linkablePages, onOpenPage)
         // docs/scheduler.md §2.1: the Remind me popover of `/remind`, `/date` or a clicked date chip.
         DateChipOverlay(toolsEditor, toolsGeometry, boxCoordinates)
+        // docs/ui-files.md: the `/file` menu at the caret.
+        val filePicker = toolsEditor.filePicker
+        if (filePicker != null && pageFiles != null && fileInsertion != null) {
+            // The menu's anchor: this box, so the caret's line is in its coordinates.
+            Box(Modifier.matchParentSize()) {
+                val caretLine = remember(filePicker) { pickerCaretLine(toolsGeometry, filePicker.at.blockId, filePicker.at.offset, boxCoordinates) }
+                io.hiki.app.files.FilePickerMenu(
+                    controller = pageFiles,
+                    initialQuery = filePicker.query,
+                    caretLine = caretLine ?: io.hiki.app.editor.select.PagePickerLine(0, 0, 0),
+                    onUpload = { name ->
+                        toolsEditor.closeFilePicker()
+                        fileInsertion.pick(toolsEditor, filePicker.at, name)
+                    },
+                    onPick = { entry ->
+                        toolsEditor.closeFilePicker()
+                        fileInsertion.insert(toolsEditor, filePicker.at, entry)
+                    },
+                    onDismiss = toolsEditor::closeFilePicker,
+                )
+            }
+        }
         // The stand-in for a selection across blocks: focused while blocks are selected, never visible.
         BasicTextField(
             state = editor.selectionField,
@@ -2454,6 +2510,7 @@ private fun ActiveBlock(
     val dateView = rememberDateView(blockId.value)
     val dateColors = rememberDateChipColors()
     val dateIcons = rememberDateChipIcons()
+    val fileLooks = rememberFileChipLooks(text)
     val chipped = ChippedText.forField(
         text,
         hiddenPrefix = fencedContent?.start ?: displayShift,
@@ -2463,6 +2520,7 @@ private fun ActiveBlock(
         hiddenSuffixStart = fencedContent?.end ?: text.length,
         linkTitle = editor::linkTitle,
         dateView = dateView,
+        fileView = fileLooks::viewOf,
     ) { source -> inlineMath.sizeOf(source, textStyle) }
     entry.display = null
     entry.shown = chipped
@@ -2480,26 +2538,25 @@ private fun ActiveBlock(
     val findColors = findHighlightColors()
     val (findBarHere, findKey) = blockFindKey(editor, blockId)
     val findHighlights = findBarHere.highlightsIn(findKey)
-    val outputTransformation = remember(styles, editor, inlineMath, mentionSelf, dateView, dateColors, findColors, findBarHere, findKey) {
-        OutputTransformation {
-            val currentMatch = findBarHere.highlightsIn(findKey).firstOrNull { it.current }
-            showActiveMarkdown(
-                styles,
-                selection = editor.blockField.selection,
-                inlineMath = inlineMath,
-                formulaValues = editor.formulaValues,
-                linkTitle = editor::linkTitle,
-                dateView = dateView,
-                dateColors = dateColors,
-                mentionSelf = mentionSelf,
-                shownRange = { raw, parsed ->
-                    val code = (if (parsed.kind == BlockKind.CodeBlock) codeContentRange(raw) else null) ?: MathBlockBody.rangeOf(raw)
-                    TextRange(code?.start ?: hiddenPrefixOf(parsed.syntax), code?.end ?: raw.length)
-                },
-                textStyle = { parsed -> styles.textStyleFor(parsed.syntax.innerKind) },
-                currentMatch = currentMatch?.let { it.raw to findColors.onCurrent },
-            )
-        }
+    val outputTransformation = rememberStableOutputTransformation(blockId) {
+        val currentMatch = findBarHere.highlightsIn(findKey).firstOrNull { it.current }
+        showActiveMarkdown(
+            styles,
+            selection = editor.blockField.selection,
+            inlineMath = inlineMath,
+            formulaValues = editor.formulaValues,
+            linkTitle = editor::linkTitle,
+            dateView = dateView,
+            dateColors = dateColors,
+            fileLooks = fileLooks,
+            mentionSelf = mentionSelf,
+            shownRange = { raw, parsed ->
+                val code = (if (parsed.kind == BlockKind.CodeBlock) codeContentRange(raw) else null) ?: MathBlockBody.rangeOf(raw)
+                TextRange(code?.start ?: hiddenPrefixOf(parsed.syntax), code?.end ?: raw.length)
+            },
+            textStyle = { parsed -> styles.textStyleFor(parsed.syntax.innerKind) },
+            currentMatch = currentMatch?.let { it.raw to findColors.onCurrent },
+        )
     }
     var fieldLayout by remember(blockId) { mutableStateOf<TextLayoutResult?>(null) }
     var hoveredMath by remember(blockId) { mutableStateOf<PlacedMath?>(null) }
@@ -2545,6 +2602,12 @@ private fun ActiveBlock(
                 event.isAltPressed -> false
                 // A selected chip (Shift+← / → takes it whole): Enter opens it like a click.
                 editor.selectedChip() != null -> runCommand { editor.selectedChip()?.let { editor.openChipPopover(blockId, it) } }
+                // A selected file chip: its details.
+                editor.selectedFile() != null -> runCommand {
+                    val link = editor.selectedFile() ?: return@runCommand
+                    val placed = entry.shown.files.firstOrNull { it.rawStart == link.raw.start } ?: return@runCommand
+                    editor.openFileChip(blockId, link, fileAnchor(entry.text, entry.layout, placed, density))
+                }
                 // A selected link (Shift+arrows take it whole): Enter opens its popover.
                 editor.selectedLink() != null -> runCommand { editor.selectedLink()?.let { editor.openLinkPopover(blockId, it) } }
                 else -> runCommand(editor::enter)
@@ -2607,6 +2670,7 @@ private fun ActiveBlock(
                 .onGloballyPositioned { entry.text = it }
                 .chipClicks(entry, density) { chip -> editor.openChipPopover(blockId, chip.formula) }
                 .dateClicks(entry, density) { date -> editor.openDateChip(blockId, date) }
+                .fileClicks(entry, density) { file -> editor.openFileChip(blockId, file.link, fileAnchor(entry.text, entry.layout, file, density)) }
                 .linkClicks(entry) { placed -> editor.openLinkPopover(blockId, placed.link) }
                 .mathClicks(entry) { math -> editor.enterMath(math.raw.end - 1) }
                 .drawBehind {
@@ -2620,6 +2684,7 @@ private fun ActiveBlock(
                     }
                     drawChips(layout, entry.shown, styles.chipColors, chipIcons.page, chipIcons.broken)
                     drawDateChips(layout, entry.shown, dateColors, dateIcons)
+                    drawFileChips(layout, entry.shown, fileLooks, blockId.value)
                     drawLinks(layout, entry.shown, styles.linkColors, linkIcons, favicons, editor.openLink?.takeIf { it.blockId == blockId }?.link)
                 }
                 .drawWithContent {
@@ -2756,9 +2821,10 @@ private fun InactiveBlock(
     val dateView = rememberDateView(block.id.value)
     val dateColors = rememberDateChipColors()
     val dateIcons = rememberDateChipIcons()
-    val chipped = ChippedText.forDisplay(block.text, display, editor.formulaValues, linkTitle = pageTitle, dateView = dateView) { source -> inlineMath.sizeOf(source, textStyle) }
+    val fileLooks = rememberFileChipLooks(block.text)
+    val chipped = ChippedText.forDisplay(block.text, display, editor.formulaValues, linkTitle = pageTitle, dateView = dateView, fileView = fileLooks::viewOf) { source -> inlineMath.sizeOf(source, textStyle) }
     val mentionSelf = LocalMentionSelf.current
-    val annotated = styles.displayText(display, highlight, checked = syntax.checked, chipped = chipped, codeMarkersKept = true, codeLanguage = syntax.codeLanguage, mentionSelf = mentionSelf, dateColors = dateColors) { math -> inlineMath.placeholderStyle(math, textStyle) }
+    val annotated = styles.displayText(display, highlight, checked = syntax.checked, chipped = chipped, codeMarkersKept = true, codeLanguage = syntax.codeLanguage, mentionSelf = mentionSelf, dateColors = dateColors, fileColors = fileLooks.colors) { math -> inlineMath.placeholderStyle(math, textStyle) }
     val codeRanges = display.spans.filter { it.style == InlineStyle.Code }.map { span ->
         TextRange(chipped.map.toOutput(span.range.start), chipped.map.toOutput(span.range.end))
     }
@@ -2786,6 +2852,7 @@ private fun InactiveBlock(
     var hoveredChip by remember { mutableStateOf<PlacedChip?>(null) }
     var hoveredLink by remember { mutableStateOf<PlacedLink?>(null) }
     var hoveredDate by remember { mutableStateOf<PlacedDate?>(null) }
+    var hoveredFile by remember { mutableStateOf<PlacedFile?>(null) }
 
     var hoverIcon by remember { mutableStateOf(PointerIcon.Text) }
     val pointerModifier = Modifier
@@ -2804,8 +2871,9 @@ private fun InactiveBlock(
                     hoveredChip = chip
                     hoveredLink = placedLinkUnder(entry, position)
                     hoveredDate = dateUnder(entry, position, density)
+                    hoveredFile = fileUnder(entry, position, density)
                     hoveredMath = mathUnder(entry, position)
-                    hoverIcon = if (overLink || chip != null || hoveredLink != null || hoveredDate != null) PointerIcon.Hand else PointerIcon.Text
+                    hoverIcon = if (overLink || chip != null || hoveredLink != null || hoveredDate != null || hoveredFile != null) PointerIcon.Hand else PointerIcon.Text
                 }
             }
         }
@@ -2825,6 +2893,12 @@ private fun InactiveBlock(
                 val date = if (extend) null else dateUnder(entry, up.position, density)
                 if (date != null) {
                     editor.openDateChip(block.id, date)
+                    return@awaitEachGesture
+                }
+                // A click on a file chip opens its details (docs/ui-files.md).
+                val file = if (extend) null else fileUnder(entry, up.position, density, fileChipReach(up.type))
+                if (file != null) {
+                    editor.openFileChip(block.id, file.link, fileAnchor(entry.text, entry.layout, file, density))
                     return@awaitEachGesture
                 }
                 // A click on a link opens its popover straight into editing (the approved links mockup).
@@ -2866,7 +2940,7 @@ private fun InactiveBlock(
 
     @Composable
     fun BlockText(modifier: Modifier) {
-        val chipsModifier = if (chipped.chips.isEmpty() && codeRanges.isEmpty() && chipped.links.isEmpty() && chipped.dates.isEmpty() && findRanges.isEmpty()) {
+        val chipsModifier = if (chipped.chips.isEmpty() && codeRanges.isEmpty() && chipped.links.isEmpty() && chipped.dates.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty()) {
             Modifier
         } else {
             Modifier.drawBehind {
@@ -2875,6 +2949,7 @@ private fun InactiveBlock(
                 if (layout.layoutInput.text.length == chipped.map.outputLength) drawFindHighlights(layout, findRanges, findColors)
                 drawChips(layout, chipped, styles.chipColors, chipIcons.page, chipIcons.broken, hoveredChip?.takeIf { it in chipped.chips })
                 drawDateChips(layout, chipped, dateColors, dateIcons, hoveredDate?.takeIf { it in chipped.dates })
+                drawFileChips(layout, chipped, fileLooks, block.id.value, hoveredFile?.takeIf { it in chipped.files })
                 drawLinks(layout, chipped, styles.linkColors, linkIcons, favicons, editor.openLink?.takeIf { it.blockId == block.id }?.link, hoveredLink?.takeIf { it in chipped.links })
             }
         }

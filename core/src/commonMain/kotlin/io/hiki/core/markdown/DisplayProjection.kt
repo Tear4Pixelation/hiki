@@ -62,7 +62,7 @@ private fun countStartingBefore(rawStarts: IntArray, rawOffset: Int): Int {
 }
 
 /** Inline formulas and inline math: shown as one unit (chip, rendered formula) over their raw text, markers included. */
-val InlineStyle.isAtomic: Boolean get() = this == InlineStyle.Formula || this == InlineStyle.Math || this == InlineStyle.Mention || this == InlineStyle.Date
+val InlineStyle.isAtomic: Boolean get() = this == InlineStyle.Formula || this == InlineStyle.Math || this == InlineStyle.Mention || this == InlineStyle.Date || this == InlineStyle.File
 
 object DisplayProjection {
     /**

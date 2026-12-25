@@ -564,7 +564,7 @@ internal class AdminOrgHandler(internal val panel: AdminPanel) {
             AdminChecks.Row(finding, title, creator)
         }
         val filter = AdminChecks.FILTERS.firstOrNull { it.first == query["filter"] }?.first ?: "all"
-        return AdminChecks.page(context, accounts.checks.labels, rows, context.organization.settings.checks, filter, accounts.checks.lastRunAt())
+        return AdminChecks.page(context, accounts.checks.organizationLabels, rows, context.organization.settings.checks, filter, accounts.checks.lastRunAt())
     }
 
     suspend fun checkAction(call: ApplicationCall, caller: Caller, parameters: Parameters) {

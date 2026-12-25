@@ -69,10 +69,25 @@ class InboxWorkspacePages(val gate: DeviceGate, val pages: Map<String, InboxPage
 /** A page as the viewer sees it: [path] = its visible ancestors' titles, root first; [trashed]: it or an ancestor is in the trash. */
 class InboxPage(val title: String, val path: List<String> = emptyList(), val trashed: Boolean = false, val icon: String? = null)
 
+/** What the inbox needs to show an item about a file (docs/files.md §5), like [InboxPages] for pages. */
+fun interface InboxFiles {
+    /**
+     * Those of [fileIds] in [workspaceId] that are still unused and that [viewer] may delete now, with their current
+     * names; null when the workspace shows the viewer nothing now.
+     */
+    suspend fun resolve(viewer: InboxRecipient, workspaceId: String, fileIds: Set<String>): InboxWorkspaceFiles?
+}
+
+/** What [InboxFiles.resolve] found: the viewer's [gate] there, and the files' [names] by id. */
+class InboxWorkspaceFiles(val gate: DeviceGate, val names: Map<String, String>)
+
 /** The late-bound parts of the inbox: set once by the module (the workspaces and the sockets exist after `Accounts`). */
 class InboxHooks {
     @kotlin.concurrent.Volatile
     var pages: InboxPages? = null
+
+    @kotlin.concurrent.Volatile
+    var files: InboxFiles? = null
 
     /** A person's inbox changed to version: the module sends `{"me":{"inboxChanged":…}}` to their sockets. */
     @kotlin.concurrent.Volatile
@@ -333,6 +348,10 @@ class InAppNotifier internal constructor(
         }
         val workspaceId = event.workspaceId
         val pageId = event.pageId
+        if (event.kind == NotificationKind.FileCheck) {
+            val fileId = event.check?.subjectId?.substringAfter('/') ?: return false
+            return workspaceId != null && hooks.files?.resolve(recipient, workspaceId, setOf(fileId))?.names?.containsKey(fileId) == true
+        }
         if (workspaceId == null || pageId == null) return recipient is InboxRecipient.Person
         val pages = hooks.pages ?: return false
         if (pages.resolve(recipient, workspaceId, setOf(pageId))?.pages?.containsKey(pageId) != true) return false

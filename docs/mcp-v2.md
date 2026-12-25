@@ -76,7 +76,7 @@ are clear, and renaming breaks approved connectors (Q12).
 - The file's uploader is `a:<agentId>`; the block is an ordinary `block.create` pushed as the agent (log, history,
   "edited by agent X"). On a canvas page the image becomes a card (canvas.md §2.2), placed like `append_to_page`'s.
 - `insert: false` only stores it; the agent then writes `![alt](hiki:file/<id>)` on a line of its own with
-  `append_to_page` / `update_page`. Unnamed uploads are collected after 7 days (images.md §7).
+  `append_to_page` / `update_page`. Uploads no page names stay in the workspace, on its Files page (files.md §5).
 - `request_id`: the nonce is `sha256("hiki-mcp-upload|agent|request_id")[0..16)`, so the same bytes give the same file
   id; a page that already has a live block naming it gets no second block (`already_existed: true`).
 - Size: the endpoint's request body stays 1 MiB (practices §7.6), so 700 KB decoded. See §3.2 / Q1.

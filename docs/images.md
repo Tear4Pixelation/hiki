@@ -10,9 +10,9 @@
 > copy files, quota, link sessions, schema fixture `server17-accounts10`); storage `files/` (client schema 15 cache,
 > `ClientFiles` = the `PageFiles` seam, `HttpFileTransport`, TEMPORARY `InMemoryPageFiles`); `SessionSync.files`
 > wired (uploads after each sync cycle). **No OPS bump**: an image block is ordinary block text.
-> **Not built yet**: the UI and `ImageCodec` (UI agent); restoring a collected file from a device's cache when the
-> server answers 404 for a referenced id (§3, §7: the client has the bytes and nonce, it just doesn't re-upload on
-> its own yet); the "Download and attach" action (§8, open question); `data:` URIs converted on Markdown import (§8,
+> **Files of any type** ([files.md](files.md), 2026-12-24) widen this store: names, homes, a list, deleting. Where the
+> two differ, files.md holds.
+> **Not built yet**: the UI and `ImageCodec` (UI agent); the "Download and attach" action (§8, open question); `data:` URIs converted on Markdown import (§8,
 > there is no Markdown import yet).
 
 ## 1. What the user decided (2026-11-26)
@@ -64,8 +64,8 @@ id = hex( SHA-256( "hiki-file-v1" || nonce || bytes )[0 until 16] )
   id twice is idempotent.
 - **No existence probe.** The random nonce means the id says nothing about the content: knowing a picture does not
   tell you whether a workspace holds it.
-- **Restorable.** Anyone who holds the bytes and the nonce (every client that inserted or cached the file) can upload
-  it again after it was collected (§7), and every reference works again.
+- **Repeatable.** Anyone who holds the bytes and the nonce can upload the file again under the same id, except once
+  someone deleted it (410 `fileDeleted`, files.md §4).
 
 Ids are per workspace in the sense that each workspace's store holds its own copy; the same id may exist in two
 workspaces after a move or copy (§6), with the same bytes by construction.
@@ -102,7 +102,7 @@ migration 16 → 17 (`FileSchema`, forward-only, additive):
 | Table | Holds |
 |---|---|
 | `file_blobs(sha256 PK, bytes BLOB, byte_size)` | the original bytes, content-addressed: two ids with the same bytes share one blob |
-| `files(id PK, state, sha256, nonce, mime, width, height, animated, byte_size, created_by, created_at, ever_referenced, unreferenced_since)` | one row per file id; `state` `ready`, or `pending` (declared by the uploading device, no bytes yet, §11) |
+| `files(id PK, state, sha256, nonce, mime, width, height, animated, byte_size, created_by, created_at, ever_referenced, unreferenced_since)` (schema 28 adds the name, the home, `kept_until` and the deleted state, files.md) | one row per file id; `state` `ready`, or `pending` (declared by the uploading device, no bytes yet, §11) |
 | `file_variants(file_id, width, height, mime, bytes, PK(file_id, width))` | the resized copies (§5.3) |
 
 Why in the database and not as files on disk:
@@ -183,8 +183,8 @@ untrusted data). So thumbnails are not made on the server:
   already holds the file, and the new page grants access to its own readers. Nothing to copy.
 - **Move or copy to another workspace** (`MoveCoordinator`): before the pages are imported, every file their blocks
   reference is copied from the source store into the target store (same id, nonce and variants; the blob is
-  re-hashed on arrival). Its bytes count in the move's quota check (`moveTooLarge` / `quotaExceeded`). The source
-  copy is collected later like any unreferenced file (§7), so a move's undo (10 min) finds it still there.
+  re-hashed on arrival). Its bytes count in the move's quota check (`moveTooLarge` / `quotaExceeded`). After a
+  move the source's copy goes when nothing there names it any more and its home moved too (files.md §4).
 - **Pasting between workspaces in the app** (copying a block from workspace A into B): the client sees a
   `hiki:file/<id>` that B's store doesn't know and uploads the bytes it holds (it can: it shows the image, so it has
   bytes and nonce, or downloads them from A first). Until then B shows "Uploading…".
@@ -207,25 +207,21 @@ available").
 
 External images export as a link with the alt text (Markdown keeps the original Markdown).
 
-## 7. Garbage collection (`FileCollector`, server)
+## 7. Images on no page (`FileCollector`, server)
+
+> Changed 2026-12-24 with [files.md](files.md) §5: **nothing that was uploaded is deleted automatically any more**.
+> Until then unreferenced images went after 30 days, never-referenced ones after 7, and at once in a full workspace.
 
 A file is **referenced** while any block row of the workspace, live **or deleted** (deleted blocks and trashed pages
-keep their rows until a purge), contains `hiki:file/<id>`. So undo of a block or page delete, and restore from the
-trash, always find their files: nothing is collected while the trash holds a reference.
+keep their rows until a purge), contains `hiki:file/<id>`, or a saved version of a page names it.
 
 - A sweep reads every block text that contains `hiki:file/` once (`instr`), extracts the ids
-  (`FileReferences.idsIn`), and compares them with `files`:
-  - referenced → `unreferenced_since = NULL`;
-  - unreferenced and `unreferenced_since` null → set it to now;
-  - unreferenced for longer than the grace → the row, its variants and (if no other id uses it) its blob are deleted.
-- **Grace: 30 days** after the last reference went away (text edits that removed an image, and the apps' undo, which
-  lives in their own history), **7 days** for a file that was uploaded but never referenced.
-- **When the workspace is full** (`QuotaState` Full or OverGrace), the sweep that follows a purge ("Empty trash") uses
-  no grace, so emptying the trash frees the images in it at once. Text-edit undo of an image removed meanwhile can
-  then find the file gone; the client restores it from its cache (§3) when it still has it.
-- Runs from the workspace registry's sweeper (every minute): a workspace is swept the first time after it opens, every 6 hours, and after each commit that held a purge (`FileCollector`). Deletes
-  go through the writer in chunks of 100 files, each re-checked inside its transaction (a push may have named it
-  since the sweep read the blocks).
+  (`FileReferences.idsIn`), and compares them with `files`: referenced → `unreferenced_since = NULL`; unreferenced and
+  null → now. Declared uploads whose bytes never came (`pending`) and that nothing names are dropped after their grace.
+- An image leaves the store when a person deletes it (Files, a chip's details, the Inbox item of files.md §5), or when
+  its page moved to another workspace and nothing here names it any more.
+- Runs from the workspace registry's sweeper (every minute): a workspace is swept the first time after it opens, every
+  6 hours, and after each commit that held a purge.
 - The server's operation log keeps only block text, never file bytes, so compaction is unaffected.
 
 ## 8. External image URLs (Markdown import, agents, pasted Markdown)
@@ -323,8 +319,7 @@ reason to refuse the upload elsewhere.
   image's aspect ratio; without one (an older client), it is the user whose device last wrote the referencing block.
 - **An upload that never arrives**: after 24 hours pending, `info` says `stalled` and the UI shows "Upload didn't
   finish" with Remove. The uploading device keeps retrying whenever it is online; if it comes back, the image appears.
-  A stalled declaration is just a row without bytes; the collector removes it like any file once no page references
-  it.
+  A stalled declaration is just a row without bytes; the collector removes it once no page references it.
 - Client-made ids (§3) make this work offline: the block is written once and never changes when the upload finishes.
   (Asked for UUIDv7 ids; kept content-bound ids instead, agreed 2026-11-26, since a random id would let any editor
   upload different bytes under someone else's pending id.)
@@ -335,8 +330,8 @@ reason to refuse the upload elsewhere.
 - `POST/PUT` of a file or variant runs `refuseOverQuota(service)` **before reading the body** (413 `quotaExceeded`,
   the constant body). An upload when there is room is accepted even if it ends above the quota (like the icon);
   the next request then sees the workspace full.
-- Deleting an image block, or a page, is a delete push and still works when full; the space comes back by the
-  collector (§7): at once after "Empty trash" when full, else after the grace.
+- Deleting an image block, or a page, is a delete push and still works when full, but keeps the image: the space
+  comes back when a person deletes the file (Files, files.md §5).
 - A file shared by several ids counts once (blobs are content-addressed).
 
 ## 13. Server routes
@@ -355,4 +350,4 @@ the Markdown only; they can't upload or read files.
 3. **Offline prefetch**: only the pages one opens (proposed), or every image of the workspace on desktop?
 4. **SVG on Android**: needs an SVG renderer (Android has none built in; e.g. AndroidSVG, ~100 KB). OK to add, or
    show SVGs as "Open" cards on Android?
-5. **Grace periods**: 30 days after the last reference, 7 for never-referenced uploads. OK?
+5. **Grace periods**: answered 2026-12-24, nothing is deleted automatically (§7).

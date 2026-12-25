@@ -3,7 +3,6 @@ package io.hiki.app.editor
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.text.input.OutputTransformation
 import io.hiki.core.editing.TextWithSelection
 import io.hiki.core.editing.InlineFormat
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -402,6 +401,27 @@ internal fun TableBlock(
         val after = change(before)
         if (after == before) return null
         return editor.replaceTable(blockId, TableMarkdown.render(after))
+    }
+
+    /** "Remove from this page" of a chip in a cell; the cell may be the one being edited by now. */
+    fun removeCellFile(cell: CellRef, start: Int, fileId: io.hiki.core.files.FileId) {
+        if (state.editing == cell) {
+            val removed = withoutFileChip(state.field.text.toString(), start, fileId) ?: return
+            state.field.edit {
+                replace(0, length, removed)
+                selection = FieldRange(start.coerceAtMost(removed.length))
+            }
+            return
+        }
+        replace { table -> withoutFileChip(table.cell(cell.row, cell.column), start, fileId)?.let { table.withCell(cell.row, cell.column, it) } ?: table }
+    }
+
+    /** A click on the file chip at [start] of [cell]'s text: its details under [anchor] (window pixels). */
+    fun openCellFile(cell: CellRef, link: io.hiki.core.markdown.FileLinkInfo, start: Int, anchor: IntRect) {
+        editor.files?.details = io.hiki.app.files.FileDetails(
+            link.fileId, link.name, editor.pageId, anchor, io.hiki.app.files.FileChipKey(cellPlace(blockId, cell), start),
+            onRemove = if (editor.readOnly) null else ({ removeCellFile(cell, start, link.fileId) }),
+        )
     }
 
     fun withUndoSnackbar(message: String, deferred: Deferred<SubmitResult>?) {
@@ -950,6 +970,7 @@ internal fun TableBlock(
     val dateView = rememberDateView(blockId.value)
     val dateColors = rememberDateChipColors()
     val dateIcons = rememberDateChipIcons()
+    val fileLooks = rememberFileChipLooks(text)
     val linkIcons = rememberLinkIcons()
     val favicons = io.hiki.app.links.LocalFaviconImages.current
     val mentionSelf = LocalMentionSelf.current
@@ -964,6 +985,7 @@ internal fun TableBlock(
             selectionEnd = editedSelection.end,
             linkTitle = editor::linkTitle,
             dateView = dateView,
+            fileView = fileLooks::viewOf,
         ) { source -> cellMath.sizeOf(source, editStyle) }
     }
     cellEntry.display = null
@@ -980,22 +1002,21 @@ internal fun TableBlock(
         val edited = state.editing ?: return emptyList()
         return editor.findBar.highlightsIn(io.hiki.core.find.FindUnitKey.TableCell(blockId, edited.row, edited.column))
     }
-    val cellOutput = remember(styles, editor, cellMath, mentionSelf, dateView, dateColors, editStyle, findColors) {
-        OutputTransformation {
-            val currentMatch = cellFindHighlights().firstOrNull { it.current }
-            showActiveMarkdown(
-                styles,
-                selection = state.field.selection,
-                inlineMath = cellMath,
-                formulaValues = editor.formulaValues,
-                linkTitle = editor::linkTitle,
-                dateView = dateView,
-                dateColors = dateColors,
-                mentionSelf = mentionSelf,
-                textStyle = { editStyle },
-                currentMatch = currentMatch?.let { it.raw to findColors.onCurrent },
-            )
-        }
+    val cellOutput = rememberStableOutputTransformation(state) {
+        val currentMatch = cellFindHighlights().firstOrNull { it.current }
+        showActiveMarkdown(
+            styles,
+            selection = state.field.selection,
+            inlineMath = cellMath,
+            formulaValues = editor.formulaValues,
+            linkTitle = editor::linkTitle,
+            dateView = dateView,
+            dateColors = dateColors,
+            fileLooks = fileLooks,
+            mentionSelf = mentionSelf,
+            textStyle = { editStyle },
+            currentMatch = currentMatch?.let { it.raw to findColors.onCurrent },
+        )
     }
     val editedFindHighlights = cellFindHighlights()
     // With rendered inline math the field's caret (as tall as its line) is hidden and a text-sized one drawn instead.
@@ -1058,6 +1079,9 @@ internal fun TableBlock(
                                             if (focus.isFocused) editor.onTableFocused() else onFocusMoved()
                                         }
                                         .onPreviewKeyEvent(::handleFieldKey)
+                                        .fileClicks(cellEntry, density.density) { file ->
+                                            openCellFile(cell, file.link, file.rawStart, fileAnchor(cellEntry.text, cellEntry.layout, file, density.density))
+                                        }
                                         .mathClicks(cellEntry) { math -> state.field.edit { selection = FieldRange(math.raw.end - 1) } }
                                         .drawBehind {
                                             val layout = Snapshot.withoutReadObservation { state.fieldLayout?.invoke() } ?: return@drawBehind
@@ -1074,6 +1098,7 @@ internal fun TableBlock(
                                             }
                                             drawChips(layout, cellEntry.shown, styles.chipColors, chipIcons.page, chipIcons.broken)
                                             drawDateChips(layout, cellEntry.shown, dateColors, dateIcons)
+                                            drawFileChips(layout, cellEntry.shown, fileLooks, cellPlace(blockId, cell))
                                             drawLinks(layout, cellEntry.shown, styles.linkColors, linkIcons, favicons)
                                         }
                                         .drawWithContent {
@@ -1088,7 +1113,9 @@ internal fun TableBlock(
                                 CellMathPreview(editedText, editedSelection, cellEntry, editStyle, styles)
                             } else {
                                 val cellFind = editor.findBar.highlightsIn(io.hiki.core.find.FindUnitKey.TableCell(blockId, row, column))
-                                TableCellContent(table.cell(row, column), style, align, styles, pageTitle, cellInline, { line -> state.cellLine(cell, line) }, CellFind(cellFind, findColors)) { line ->
+                                TableCellContent(table.cell(row, column), style, align, styles, pageTitle, cellInline, { line -> state.cellLine(cell, line) }, CellFind(cellFind, findColors),
+                                    CellFiles(fileLooks, cellPlace(blockId, cell)) { link, start, anchor -> openCellFile(cell, link, start, anchor) },
+                                ) { line ->
                                     replace { it.withCell(row, column, TableCellLists.toggleCheckbox(it.cell(row, column), line)) }
                                 }
                             }
@@ -1286,6 +1313,7 @@ private fun TableCellContent(
     cellInline: CellInline,
     lineGeometry: (line: Int) -> CellLineGeometry,
     find: CellFind,
+    files: CellFiles,
     onToggleCheckbox: (line: Int) -> Unit,
 ) {
     if (text.isEmpty()) {
@@ -1299,6 +1327,7 @@ private fun TableCellContent(
         var lineStart = 0
         text.split('\n').forEachIndexed { index, line ->
             val lineFind = find.forLine(lineStart, line.length)
+            val lineFiles = CellLineFiles(files, lineStart)
             lineStart += line.length + 1
             val parsed = remember(line) { InlineParser.parse(line) }
             val syntax = parsed.syntax
@@ -1320,7 +1349,7 @@ private fun TableCellContent(
             }
             val lineStyle = if (syntax.checked) style.copy(color = styles.mutedTextColor) else style
             if (!syntax.kind.isListItem) {
-                CellLineText(line, parsed, lineStyle.copy(textAlign = align), styles, pageTitle, cellInline, Modifier.fillMaxWidth(), geometry, lineFind)
+                CellLineText(line, parsed, lineStyle.copy(textAlign = align), styles, pageTitle, cellInline, Modifier.fillMaxWidth(), geometry, lineFind, lineFiles)
                 return@forEachIndexed
             }
             Row {
@@ -1338,11 +1367,24 @@ private fun TableCellContent(
                         }
                     }
                 }
-                CellLineText(line, parsed, lineStyle, styles, pageTitle, cellInline, Modifier.weight(1f, fill = false), geometry, lineFind)
+                CellLineText(line, parsed, lineStyle, styles, pageTitle, cellInline, Modifier.weight(1f, fill = false), geometry, lineFind, lineFiles)
             }
         }
     }
 }
+
+/** Names cell [cell] of the table [blockId] for the open chip ([io.hiki.app.files.FileChipKey]). */
+private fun cellPlace(blockId: BlockId, cell: CellRef): String = "${blockId.value}:${cell.row}:${cell.column}"
+
+/** The file chips of a cell (docs/ui-files.md): how they look, the cell's name, and [open] with the chip's start in the cell's text. */
+internal class CellFiles(
+    val looks: FileChipLooks,
+    val place: String,
+    val open: (link: io.hiki.core.markdown.FileLinkInfo, start: Int, anchor: IntRect) -> Unit,
+)
+
+/** [files] for the line of the cell that starts at [lineStart]. */
+private class CellLineFiles(val files: CellFiles, val lineStart: Int)
 
 /** What a cell's text needs to render like a text block: rendered inline math, formula chips, opening links. */
 internal class CellInline(
@@ -1369,15 +1411,17 @@ private fun CellLineText(
     modifier: Modifier,
     geometry: CellLineGeometry? = null,
     find: CellFind = CellFind.None,
+    lineFiles: CellLineFiles? = null,
 ) {
+    val fileLooks = lineFiles?.files?.looks
     val display = DisplayProjection.project(parsed, pageTitle)
-    val chipped = ChippedText.forDisplay(line, display, cellInline.formulaValues) { source -> cellInline.math.sizeOf(source, style) }
+    val chipped = ChippedText.forDisplay(line, display, cellInline.formulaValues, fileView = fileLooks?.let { it::viewOf }) { source -> cellInline.math.sizeOf(source, style) }
     if (geometry != null) {
         geometry.display = display
         geometry.map = chipped.map
     }
     val findRanges = if (find.highlights.isEmpty()) emptyList() else findLayoutRanges(find.highlights, chipped.maths) { raw -> chipped.map.toOutput(display.rawToDisplay(raw)) }
-    val annotated = styles.displayText(display, highlight = null, checked = parsed.syntax.checked, chipped = chipped) { math ->
+    val annotated = styles.displayText(display, highlight = null, checked = parsed.syntax.checked, chipped = chipped, fileColors = fileLooks?.colors) { math ->
         cellInline.math.placeholderStyle(math, style)
     }.let { text -> if (findRanges.isEmpty()) text else text.withCurrentMatch(findRanges, find.colors) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -1420,13 +1464,51 @@ private fun CellLineText(
                 }
             }
     }
-    val chipsModifier = if (chipped.chips.isEmpty() && findRanges.isEmpty()) {
+    var textCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var hoveredFile by remember(chipped) { mutableStateOf<PlacedFile?>(null) }
+    val filesModifier = if (chipped.files.isEmpty() || lineFiles == null) {
+        Modifier
+    } else {
+        val density = LocalDensity.current.density
+        Modifier
+            .pointerHoverIcon(if (hoveredFile != null) PointerIcon.Hand else PointerIcon.Text)
+            .pointerInput(chipped) {
+                awaitPointerEventScope {
+                    var pressed: PlacedFile? = null
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: continue
+                        val textLayout = layout ?: continue
+                        val file = chipped.fileAt(textLayout, change.position, density, fileChipReach(change.type))
+                        when (event.type) {
+                            PointerEventType.Exit -> hoveredFile = null
+                            PointerEventType.Press -> if (file != null && (change.type != PointerType.Mouse || event.buttons.isPrimaryPressed)) {
+                                // The table's own gesture handler sees the press consumed and leaves it.
+                                event.changes.forEach { it.consume() }
+                                pressed = file
+                            }
+                            PointerEventType.Release -> {
+                                val opened = pressed
+                                pressed = null
+                                if (opened != null) {
+                                    change.consume()
+                                    lineFiles.files.open(opened.link, lineFiles.lineStart + opened.rawStart, fileAnchor(textCoordinates, textLayout, opened, density))
+                                }
+                            }
+                            else -> if (change.type == PointerType.Mouse) hoveredFile = file
+                        }
+                    }
+                }
+            }
+    }
+    val chipsModifier = if (chipped.chips.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty()) {
         Modifier
     } else {
         Modifier.drawBehind {
             layout?.let { textLayout ->
                 if (textLayout.layoutInput.text.length == chipped.map.outputLength) drawFindHighlights(textLayout, findRanges, find.colors)
                 drawChips(textLayout, chipped, styles.chipColors, cellInline.chipIcons.page, cellInline.chipIcons.broken, null)
+                if (fileLooks != null) drawFileChips(textLayout, chipped, fileLooks, lineFiles.files.place, hoveredFile, lineFiles.lineStart)
             }
         }
     }
@@ -1440,7 +1522,10 @@ private fun CellLineText(
                 layout = it
                 geometry?.layout = it
             },
-            modifier = Modifier.fillMaxWidth().then(chipsModifier).then(linkModifier).onGloballyPositioned { geometry?.coordinates = it },
+            modifier = Modifier.fillMaxWidth().then(chipsModifier).then(linkModifier).then(filesModifier).onGloballyPositioned {
+                geometry?.coordinates = it
+                textCoordinates = it
+            },
         )
     }
 }

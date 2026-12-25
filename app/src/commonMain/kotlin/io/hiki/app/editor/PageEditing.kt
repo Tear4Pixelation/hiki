@@ -62,6 +62,9 @@ class PageEditing(
      */
     var images: io.hiki.app.images.PageImages? = null
 
+    /** The workspace's files of any type (docs/ui-files.md); set by the session. Null: nothing adds files. */
+    var files: io.hiki.app.files.FilesController? = null
+
     /**
      * The features of the session's server (`/health`, io.hiki.app.sync.ServerCapabilities); the session sets them.
      * Creating embeds needs [io.hiki.core.sync.ServerFeatures.EMBEDS] (docs/embeds.md §7). Default: every feature
@@ -211,6 +214,7 @@ class PageEditing(
         }
         editor.headingFolds = headingFolds
         editor.images = images
+        editor.files = files
         editor.cutClipboard = cutClipboard
         editor.rangeClipboard = rangeClipboard
         if (typeDescription) {
@@ -314,6 +318,7 @@ class PageEditing(
         editor.readOnly = true
         editor.headingFolds = headingFolds
         editor.images = images
+        editor.files = files
         editor.cutClipboard = cutClipboard
         editor.rangeClipboard = rangeClipboard
         editor.recentPageIds = recentPageIds.toList()
@@ -355,6 +360,7 @@ class PageEditing(
         editor.readOnly = true
         editor.headingFolds = headingFolds
         editor.images = images
+        editor.files = files
         snapshotJobs[editor] = job
         snapshotStores[editor] = snapshotStore
         return editor

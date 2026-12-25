@@ -49,6 +49,7 @@ import io.hiki.core.accounts.WorkspaceRelations
 import io.hiki.core.accounts.WorkspaceSummary
 import io.hiki.core.databases.ViewKind
 import io.hiki.core.databases.isDatabaseBlockText
+import io.hiki.core.files.FileId
 import io.hiki.core.model.BlockId
 import io.hiki.core.model.DeviceId
 import io.hiki.core.model.OperationId
@@ -325,6 +326,11 @@ class MoveCoordinator(
         val renumbered: Int,
         val savedViews: SavedViewsPart,
     ) {
+        /** The files this import stored in the target that weren't there: an aborted one takes them back. */
+        val importedFiles = LinkedHashSet<FileId>()
+
+        /** Every file the moved pages and their iterations show. */
+        val movedFiles = LinkedHashSet<FileId>()
         val token: String by lazy { tokenOf(this) }
     }
 
@@ -697,6 +703,7 @@ class MoveCoordinator(
         val key = principalKeyOf(input.userId)
         if (!importInto(plan, moveId, key)) {
             rollbackTarget(plan.target, key, moveId, record.targetRoots.map(::PageId))
+            removeMovedFiles(moveId, plan.target, plan.importedFiles, holder = null)
             setState(moveId, "aborted")
             return@withPlan Answer.Refused(409, MoveErrors.MOVE_CHANGED)
         }
@@ -748,6 +755,7 @@ class MoveCoordinator(
                 insertRecord(moveId, plan, "exported", record, undoOf)
                 if (!importInto(plan, moveId, key)) {
                     rollbackTarget(plan.target, key, moveId, record.targetRoots.map(::PageId))
+                    removeMovedFiles(moveId, plan.target, plan.importedFiles, holder = null)
                     setState(moveId, "aborted")
                     return@withPlan Answer.Refused(409, MoveErrors.MOVE_CHANGED)
                 }
@@ -768,6 +776,7 @@ class MoveCoordinator(
                 }
                 plan.access.removed.mapNotNull { (it.subject as? Subject.Link)?.linkId }.distinct().forEach { accounts.links.revoke(it, actor) }
                 finishSource(plan.source, key, moveId, plan.export, plan.target.id, sourceDevice)
+                removeMovedFiles(moveId, plan.source, plan.movedFiles, holder = plan.target)
                 setState(moveId, "done")
                 audit(plan, moveId, "page.movedOut", plan.source.id, plan.target.id)
                 audit(plan, moveId, "page.movedIn", plan.target.id, plan.source.id)
@@ -805,15 +814,11 @@ class MoveCoordinator(
     /** Step 3: the types, the rows, then the entries; false (nothing more done) on the first refusal. */
     private suspend fun importInto(plan: Plan, moveId: String, key: String): Boolean {
         val device = deviceOf(moveId, "import")
-        // Images (docs/images.md §6): the files the pages reference come along first (same ids), so the pages never
-        // arrive pointing at nothing. The source keeps its copy until its collector finds it unreferenced.
-        val fileIds = referencedFiles(plan.export)
-        if (fileIds.isNotEmpty()) {
-            val source = io.hiki.server.files.FileStore(plan.source.service) { clock.now().toEpochMilliseconds() }
-            val target = io.hiki.server.files.FileStore(plan.target.service) { clock.now().toEpochMilliseconds() }
-            // One at a time: a file is up to 10 MB, a subtree may hold many.
-            for (id in fileIds) target.import(source.export(listOf(id)), key)
-        }
+        // Files (docs/files.md §4): those the pages show come along first (same ids), so the pages never arrive pointing
+        // at nothing. The source keeps its copy until the move went through ([removeMovedFiles]).
+        val firstPageOf = HashMap<FileId, PageId>()
+        for (block in plan.export.blocks) for (id in io.hiki.core.files.FileReferences.idsIn(block.text)) if (id !in firstPageOf) firstPageOf[id] = block.pageId
+        for (id in referencedFiles(plan.export)) importFile(plan, key, id, firstPageOf[id])
         // Types, then the saved views (their fields name the types; the blocks' tabs name them), then the pages.
         val chunks = (plan.typeChanges + plan.savedViews.plan.changes + plan.contentChanges).chunked(OperationLimits.MAX_CHANGES_PER_OPERATION)
         if (!pushAll(plan.target, key, moveId, "import", device, chunks)) return false
@@ -831,6 +836,32 @@ class MoveCoordinator(
     }
 
     /**
+     * Copies file [id] into the target, one at a time (up to 20 MB each). A move keeps the uploader, a copy is the
+     * copier's. Its page there is the one it was uploaded on if that moved too, else [shownOn] (both source ids).
+     */
+    private suspend fun importFile(plan: Plan, key: String, id: FileId, shownOn: PageId?) {
+        plan.movedFiles += id
+        val pageIds = plan.placement.pageIds
+        plan.importedFiles += filesOf(plan.target).import(
+            filesOf(plan.source).export(listOf(id)), copiedBy = if (plan.input.mode == MoveModes.COPY) key else null,
+        ) { file -> file.homePageId?.let { pageIds[it] } ?: shownOn?.let { pageIds[it] } ?: pageIds.values.first() }
+    }
+
+    private fun filesOf(workspace: OpenWorkspace) = io.hiki.server.files.FileStore(workspace.service) { clock.now().toEpochMilliseconds() }
+
+    /** Drops [ids] from [from] where nothing there names them any more, once [holder] (null: anybody) stores them too. */
+    private suspend fun removeMovedFiles(moveId: String, from: OpenWorkspace, ids: Collection<FileId>, holder: OpenWorkspace?) {
+        try {
+            val held = if (holder == null) ids else filesOf(holder).filesOf(ids).filter { (file, _) -> file.isReady || file.isDeleted }.map { (file, _) -> file.id }
+            filesOf(from).removeMoved(held)
+        } catch (failure: kotlinx.coroutines.CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            log("move $moveId: files left behind in ${from.id} couldn't be removed")
+        }
+    }
+
+    /**
      * The moved pages' live iterations, oldest first, as the target's system saves carrying their snapshots (rewritten
      * to the target's ids), original times, authors, Keep and "Moved from *source*". A move keeps the iterations' ids;
      * a copy derives new ones. The source's copies go with its pages (purge releases their objects). An iteration the
@@ -845,14 +876,13 @@ class MoveCoordinator(
                 .mapNotNull { row -> store.snapshot(row)?.let { row to it } }
         }
         if (moved.isEmpty()) return
-        // Images only old iterations still show come along too (the pages' own were copied first).
+        // Files only old iterations still show come along too (the pages' own were copied first).
         val extraFiles = moved.flatMapTo(LinkedHashSet()) { (_, snapshot) -> snapshot.blocks.flatMap { io.hiki.core.files.FileReferences.idsIn(it.text) } } - referencedFiles(plan.export)
         if (extraFiles.isNotEmpty()) {
-            val sourceFiles = io.hiki.server.files.FileStore(plan.source.service) { clock.now().toEpochMilliseconds() }
-            val targetFiles = io.hiki.server.files.FileStore(plan.target.service) { clock.now().toEpochMilliseconds() }
             for (id in extraFiles) {
+                val shownOn = moved.first { (_, snapshot) -> snapshot.blocks.any { io.hiki.core.files.FileReferences.references(it.text, id) } }.first.pageId
                 try {
-                    targetFiles.import(sourceFiles.export(listOf(id)), key)
+                    importFile(plan, key, id, shownOn)
                 } catch (failure: kotlinx.coroutines.CancellationException) {
                     throw failure
                 } catch (failure: Exception) {
@@ -961,14 +991,13 @@ class MoveCoordinator(
     }
 
     /**
-     * What the move adds to the target's storage: the pages, their images at original size (docs/images.md §6) and
+     * What the move adds to the target's storage: the pages, their files at original size (docs/files.md §4) and
      * their iterations (docs/iterations.md §14). The preview's `bytes` and the commit's quota check both use this.
      */
     private suspend fun neededBytes(plan: Plan): Long {
         val fileIds = referencedFiles(plan.export)
         val fileBytes = if (fileIds.isEmpty()) 0L else {
-            val source = io.hiki.server.files.FileStore(plan.source.service) { clock.now().toEpochMilliseconds() }
-            fileIds.sumOf { id -> source.file(id)?.takeIf { it.isReady }?.byteSize ?: 0L }
+            filesOf(plan.source).filesOf(fileIds).sumOf { (file, _) -> if (file.isReady) file.byteSize else 0L }
         }
         return plan.export.bytes + fileBytes + iterationBytes(plan)
     }
@@ -979,7 +1008,7 @@ class MoveCoordinator(
     }
 
     /** Every file the exported blocks reference (`hiki:file/…`), trashed blocks included. */
-    private fun referencedFiles(export: MoveExport): Set<io.hiki.core.files.FileId> =
+    private fun referencedFiles(export: MoveExport): Set<FileId> =
         export.blocks.flatMapTo(LinkedHashSet()) { io.hiki.core.files.FileReferences.idsIn(it.text) }
 
     private fun resultOf(plan: Plan, moveId: String, record: MoveRecord) = MoveResult(
@@ -1167,17 +1196,23 @@ class MoveCoordinator(
             val key = principalKeyOf(UserId(row.actor))
             if (row.state == "imported") {
                 val pages = row.record.pageIds.keys.map(::PageId)
+                // What moved: the target's files whose page came with it.
+                val movedFiles = ((workspaces.registry.withWorkspace(row.targetId) { target -> filesOf(target).homedOn(row.record.pageIds.values.map(::PageId)) }) as? WorkspaceUse.Done)?.value.orEmpty()
                 workspaces.registry.withWorkspace(row.sourceId) { source ->
                     val existing = source.service.pageFacts(pages).keys
                     if (existing.isNotEmpty()) {
                         val export = source.service.exportSubtrees(row.record.roots.map(::PageId).filter { it in existing })
                         finishSource(source, key, moveId, export, row.targetId, deviceOf(moveId, "source"))
                     }
+                    workspaces.registry.withWorkspace(row.targetId) { target -> removeMovedFiles(moveId, source, movedFiles, holder = target) }
                 }
                 setState(moveId, "done")
                 log("move $moveId rolled forward")
             } else {
-                workspaces.registry.withWorkspace(row.targetId) { target -> rollbackTarget(target, key, moveId, row.record.targetRoots.map(::PageId)) }
+                workspaces.registry.withWorkspace(row.targetId) { target ->
+                    rollbackTarget(target, key, moveId, row.record.targetRoots.map(::PageId))
+                    removeMovedFiles(moveId, target, filesOf(target).homedOn(row.record.pageIds.values.map(::PageId)), holder = null)
+                }
                 setState(moveId, "aborted")
                 log("move $moveId rolled back")
             }

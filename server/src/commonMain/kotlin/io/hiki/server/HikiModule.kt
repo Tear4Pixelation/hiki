@@ -260,8 +260,6 @@ fun Application.hikiModule(
     // A35: the storage quota per workspace (1 GB by default; the admin panel sets the default and per workspace).
     val storageQuotas = accounts?.let { StorageQuotas(it, files, config.limits.workspaceQuotaBytes, configuredLimitsOn = config.limits.storageLimitsOn) }
     if (storageQuotas != null) attributes.put(StorageQuotasKey, storageQuotas)
-    // Images (docs/images.md §7): emptying the trash of a full workspace frees its files at once.
-    if (storageQuotas != null) registry.isFull = { open -> storageQuotas.isFull(open.service) }
     monitor.subscribe(ApplicationStopped) {
         registry.close()
         accounts?.close()
@@ -354,6 +352,7 @@ fun Application.hikiModule(
     if (accounts != null) launch { accounts.sessions.revocations.collect { sessionId -> sockets.revokeSession(sessionId) } }
     attributes.put(SyncSocketsKey, sockets)
     workspaces.onMetadataChanged = { workspaceId -> launch { sockets.workspaceChanged(workspaceId) } }
+    workspaces.onFilesChanged = { open, facts -> launch { sockets.filesChanged(open.id, facts) } }
     // M8.7 GR-M6: the user's other devices hear of a hide or show (`me.hiddenChanged`).
     workspaces.onHiddenChanged = { principalKey, version, hiddenWorkspace -> sockets.hiddenChanged(principalKey, version, hiddenWorkspace) }
     // The Inbox (notifications-api.md): access and titles from the workspace files, `me.inboxChanged` on every change,
@@ -379,6 +378,15 @@ fun Application.hikiModule(
         accounts.checks.addCheck(
             io.hiki.core.checks.CheckNames.QUIET_COMMENTS, "Quiet comment threads", "forum", io.hiki.server.scheduler.Cadence.Every(7.days),
         ) { now -> quietComments.candidates(now) }
+        // docs/files.md §5: files on no page for a week, told to their uploader only.
+        val unusedFiles = io.hiki.server.checks.UnusedFiles(accounts, workspaces, tuning.clock)
+        accounts.inboxHooks.files = unusedFiles
+        accounts.checks.addPersonalCheck(io.hiki.core.checks.CheckNames.FILES_UNUSED, "Files on no page", "description", unusedFiles::candidates) { finding, action, actor ->
+            unusedFiles.act(finding, action, actor.userId)
+        }
+        workspaces.onFileSettled = { workspaceId, fileId ->
+            accounts.checks.settle(io.hiki.core.checks.CheckNames.FILES_UNUSED, io.hiki.core.checks.CheckNames.fileSubject(workspaceId, fileId.value))
+        }
         accounts.checks.register(jobRunner)
         // docs/iterations.md §14: automatic iterations expire after 90 days unless kept.
         jobRunner.register(
@@ -472,8 +480,9 @@ fun Application.hikiModule(
                 adminPanel != null && call.request.path() == BACKUP_UPLOAD_PATH -> adminPanel.backups.uploadLimit + 1_000_000
                 // Workspace icon uploads: the route itself refuses more than 1 MB with "That file is 2.4 MB" (imageTooLarge).
                 call.request.local.uri.substringBefore('?').endsWith("/icon") -> 4 * SyncApi.MAX_BODY_BYTES
-                // Page images (docs/images.md §4): the route refuses more than 10 MB with `fileTooLarge` itself.
-                io.hiki.core.files.FileApi.ROUTE_SUFFIX.containsMatchIn(call.request.local.uri.substringBefore('?')) -> 2 * io.hiki.core.files.ImageRules.MAX_UPLOAD_BYTES
+                // File uploads (docs/files.md §2): the route refuses more than 20 MB with `fileTooLarge` itself.
+                call.request.local.method == io.ktor.http.HttpMethod.Put &&
+                    io.hiki.core.files.FileApi.ROUTE_SUFFIX.containsMatchIn(call.request.local.uri.substringBefore('?')) -> 2 * io.hiki.core.files.FileRules.MAX_UPLOAD_BYTES
                 else -> SyncApi.MAX_BODY_BYTES
             }
         }
@@ -686,14 +695,14 @@ private suspend fun healthBody(security: ServerSecurity, webApp: WebAppFiles?, d
  * The release version, reported by `/health`: YY.MM.batch.patch (docs/deploy.md, "Version scheme"). The single source:
  * the build reads it from here for the release archive, the desktop package and the Android version.
  */
-const val SERVER_VERSION: String = "26.12.13.0"
+const val SERVER_VERSION: String = "26.12.14.0"
 
 /**
  * The day [SERVER_VERSION] was released, `yyyy-mm-dd`; bumped with it (docs/deploy.md "Version scheme"). Reported by
  * `/health` and the 426 body, and built into every app (`io.hiki.core.HikiRelease`), for "x days out of date"
  * (docs/update-flow.md §4.1).
  */
-const val SERVER_RELEASE_DATE: String = "2026-12-23"
+const val SERVER_RELEASE_DATE: String = "2026-12-25"
 
 /** File name of the M3–M8.4a server database inside the data directory; moved to `workspaces/<id>.db` (A12, M8.4b). */
 const val SERVER_DATABASE_FILE = "hiki-server.db"

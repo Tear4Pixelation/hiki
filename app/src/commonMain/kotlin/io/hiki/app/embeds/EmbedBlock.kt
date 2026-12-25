@@ -208,6 +208,7 @@ fun EmbedBlock(
             is EmbedResolution.Blocks -> {
                 val sourceState = embeds.source(resolution.pageId)
                 val source = sourceState?.editor
+                io.hiki.app.files.LocalFiles.current?.let { files -> io.hiki.app.editor.ShowsFileChips(files, resolution.pageId) { resolution.blocks.map { it.text } } }
                 // The source's comments on these blocks (§6.1): threads of the source page, the viewer's access on it.
                 val topLevel = source != null && hostBlockId != null && stack.isEmpty()
                 val sourceComments = if (topLevel && comments != null) rememberEmbeddedComments(comments, resolution.pageId) { sourceTitle ?: "Untitled" } else null

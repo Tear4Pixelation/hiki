@@ -96,6 +96,19 @@ class ScheduledChecks(private val accounts: Accounts) {
 
     private val cadences = HashMap<String, Cadence>()
 
+    /** Checks only the subject's creator hears of and acts on: nobody's setting, and not on Organization › Checks. */
+    private val personal = HashSet<String>()
+
+    /** Adds a check whose findings only ever concern the creator ([personal]); [handler] does all its actions, Keep too. */
+    internal fun addPersonalCheck(name: String, label: String, iconName: String, finder: suspend (Long) -> List<CheckCandidate>, handler: suspend (Finding, String, Actor.Person) -> Boolean) {
+        personal += name
+        addCheck(name, label, iconName, finder = finder)
+        addActions(name, handler)
+    }
+
+    /** [labels] of the checks an organization sets up and sees. */
+    val organizationLabels: Map<String, Pair<String, String>> get() = labels.filterKeys { it !in personal }
+
     /** Adds a check (S3: guests, agent keys; the weekly quiet-threads digest with its own [cadence]). */
     fun addCheck(name: String, label: String, iconName: String, cadence: Cadence? = null, finder: suspend (Long) -> List<CheckCandidate>) {
         finders[name] = finder
@@ -145,7 +158,7 @@ class ScheduledChecks(private val accounts: Accounts) {
         val recipients = LinkedHashSet<UserId>()
         val creatorActive = candidate.creator?.let { accounts.user(it) }?.let { it.status == io.hiki.server.accounts.UserStatus.Active } == true
         if (creatorActive) recipients += candidate.creator!!
-        if (!creatorActive || settings.tellAdmins) candidate.orgId?.let { recipients += accounts.organizations.current().administratorsOf(OrgId(it)) }
+        if (check !in personal && (!creatorActive || settings.tellAdmins)) candidate.orgId?.let { recipients += accounts.organizations.current().administratorsOf(OrgId(it)) }
         val event = NotificationEvent(
             kind = candidate.kind, sourceKey = CheckNames.sourceKey(check, candidate.subjectId), fresh = fresh, at = now, actor = null,
             workspaceId = candidate.workspaceId, pageId = candidate.pageId, check = candidate.facts,
@@ -214,7 +227,7 @@ class ScheduledChecks(private val accounts: Accounts) {
     /** An Owner's or Admin's action on Organization › Checks ([orgId]'s findings and personal workspaces' links). */
     suspend fun actAsAdmin(orgId: OrgId, actor: Actor.Person, check: String, subjectId: String, action: String): Boolean {
         val finding = findings(check).firstOrNull { it.subjectId == subjectId } ?: return false
-        if (finding.orgId != null && finding.orgId != orgId.value) return false
+        if (check in personal || (finding.orgId != null && finding.orgId != orgId.value)) return false
         return apply(finding, action, actor, actor.userId)
     }
 
@@ -232,7 +245,7 @@ class ScheduledChecks(private val accounts: Accounts) {
      * extend or keep its link from the Inbox).
      */
     private suspend fun mayAct(userId: UserId, finding: Finding): Boolean {
-        val orgId = finding.orgId
+        val orgId = finding.orgId.takeIf { finding.check !in personal }
         if (orgId != null && userId in accounts.organizations.current().administratorsOf(OrgId(orgId))) return true
         if (creatorOf(finding) != userId) return false
         if (finding.check !in LINK_CHECKS) return true
@@ -249,7 +262,7 @@ class ScheduledChecks(private val accounts: Accounts) {
         val linkId = io.hiki.core.access.LinkId(finding.subjectId)
         val link: ShareLink? = if (finding.check in LINK_CHECKS) accounts.links.current().link(linkId) else null
         // A check's own actions (S3): done resolves the finding; Keep, Let it happen and Don't ask again are shared below.
-        val shared = action == CheckActions.KEEP || action == CheckActions.NEVER_ASK || action == CheckActions.LET_EXPIRE
+        val shared = finding.check !in personal && (action == CheckActions.KEEP || action == CheckActions.NEVER_ASK || action == CheckActions.LET_EXPIRE)
         val extra = extraActions[finding.check]
         if (extra != null && !shared) {
             if (!extra(finding, action, actor)) return false
@@ -289,6 +302,12 @@ class ScheduledChecks(private val accounts: Accounts) {
         accounts.notifier.retract(null, key)
     }
 
+    /** [check]'s finding about [subjectId] was dealt with elsewhere: it and its Inbox items go. */
+    suspend fun settle(check: String, subjectId: String) {
+        delete(check, subjectId)
+        accounts.notifier.retract(null, CheckNames.sourceKey(check, subjectId))
+    }
+
     private suspend fun resolve(finding: Finding, key: String) {
         delete(finding.check, finding.subjectId)
         accounts.notifier.retract(null, key)
@@ -309,7 +328,7 @@ class ScheduledChecks(private val accounts: Accounts) {
     }
 
     /** Findings listed for [orgId]'s Owners and Admins: the organization's and the personal workspaces' (no titles). */
-    suspend fun findingsFor(orgId: OrgId): List<Finding> = findings().filter { it.orgId == null || it.orgId == orgId.value }
+    suspend fun findingsFor(orgId: OrgId): List<Finding> = findings().filter { it.check !in personal && (it.orgId == null || it.orgId == orgId.value) }
 
     suspend fun openCount(check: String): Int {
         val now = clock.now().toEpochMilliseconds()

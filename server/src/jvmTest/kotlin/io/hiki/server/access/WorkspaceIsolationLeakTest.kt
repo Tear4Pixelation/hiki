@@ -196,6 +196,8 @@ class WorkspaceIsolationLeakTest {
             "GET /storage",
             // Images in pages (docs/images.md §6): a page of the workspace names the file; PageFilesTest has the access cases.
             "PUT /files/{fileId}", "GET /files/{fileId}", "GET /files/{fileId}/info", "PUT /files/{fileId}/pending", "PUT /files/{fileId}/variants/{width}",
+            // Files of any type (docs/files.md §6): only files the caller may see, others 404; FilesTest has the rights.
+            "GET /files", "POST /files/names", "POST /files/{fileId}/rename", "POST /files/{fileId}/keep", "DELETE /files/{fileId}",
             // Iterations (docs/iterations.md §15): a page the caller can view in this workspace; IterationSyncTest, McpIterationsTest.
             "GET /pages/{pageId}/iterations", "GET /pages/{pageId}/iterations/{iterationId}", "GET /pages/{pageId}/iterations/{iterationId}/diff",
             // M8.7 follow-ups for Members & Groups: previews, a group or a guest removed from this workspace.
@@ -443,7 +445,12 @@ class WorkspaceIsolationLeakTest {
                 "GET ${SyncApi.WORKSPACE_PREFIX}/{workspaceId}/publish",
                 // guest-accounts.md §8: names of people she has a reason to know here (no ids asked: none).
                 "GET ${SyncApi.WORKSPACE_PREFIX}/{workspaceId}/names",
+                // docs/files.md §4: the files her pages show (none here).
+                "GET ${SyncApi.WORKSPACE_PREFIX}/{workspaceId}/files",
             )
+            // Uploading without a page is for Editors: she is told so, about her own role only.
+            val refusedUpload = route.startsWith("PUT ") && (route.endsWith("/files/{fileId}") || route.endsWith("/files/{fileId}/pending"))
+            if (refusedUpload && response.status == HttpStatusCode.Forbidden && "readOnly" in fixture.gina.lastBody) continue
             val allowed = if (route in ownToRead) setOf(HttpStatusCode.BadRequest, HttpStatusCode.OK) else setOf(HttpStatusCode.NotFound, HttpStatusCode.BadRequest, HttpStatusCode.UnsupportedMediaType)
             if (response.status !in allowed) problems += "gina $route → ${response.status}: ${fixture.gina.lastBody.take(200)}"
             if (route == "GET ${SyncApi.WORKSPACE_PREFIX}/{workspaceId}/icon" && response.status != HttpStatusCode.OK) problems += "gina doesn't get the icon of A, where she has a page"

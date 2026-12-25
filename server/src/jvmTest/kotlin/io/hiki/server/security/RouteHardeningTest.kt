@@ -97,6 +97,8 @@ class RouteHardeningTest {
         "POST /api/v1/auth/app/token", "POST /api/v1/session/rotate", "POST /api/v1/session/logout",
         "DELETE /api/v1/sessions/{id}", "POST /api/v1/sessions/revoke-others", "DELETE /api/v1/links/{linkId}/keep",
         "PATCH /api/v1/link-session", "POST /api/v1/debug/access", "DELETE /api/v1/account",
+        // docs/files.md §6: a read (the names of a page's file chips), asked for with every page that shows one.
+        "POST /api/v1/w/{workspaceId}/files/names",
     )
 
     /**

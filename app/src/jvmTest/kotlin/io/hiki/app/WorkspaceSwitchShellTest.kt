@@ -74,9 +74,9 @@ class WorkspaceSwitchShellTest {
         }
         waitForIdle()
         onNodeWithText("Alpha plans").assertIsDisplayed()
-        // What both workspaces have stays put through the switch (user, 2026-12-01): the Types row, the Pages header and
+        // What both workspaces have stays put through the switch (user, 2026-12-01): the Types and Files rows, the Pages header and
         // the top bar's sync button, never leaving, re-entering or moving.
-        val fixed = listOf("types-sidebar-header", "sync-status-button")
+        val fixed = listOf("types-sidebar-header", io.hiki.app.files.FileTestTags.SIDEBAR_HEADER, "sync-status-button")
         fun boundsOf(tag: String) = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
         fun pagesHeader() = onAllNodesWithText("Pages").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
         val before = fixed.associateWith { tag -> assertNotNull(boundsOf(tag), tag) }

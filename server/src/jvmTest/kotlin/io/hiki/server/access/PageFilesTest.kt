@@ -12,7 +12,6 @@ import io.hiki.core.model.PageId
 import io.hiki.core.operations.Change
 import io.hiki.core.operations.HikiJson
 import io.hiki.server.createBlock
-import io.hiki.server.createPage
 import io.hiki.server.files.FileStore
 import io.hiki.server.TestDevice
 import io.hiki.server.accounts.Browser
@@ -36,7 +35,7 @@ import kotlin.test.assertTrue
 
 /**
  * Images in pages on a hosted server (docs/images.md §6, §7, §9, §11): who may upload and read a file, inert
- * responses, pending uploads seen by others, variants from the uploader only, and the collector.
+ * responses, pending uploads seen by others, and variants from the uploader only. Files of any type, and what becomes of unused ones: [FilesTest].
  */
 class PageFilesTest {
     private fun png(width: Int, height: Int, color: Int = 0x336699): ByteArray {
@@ -73,8 +72,7 @@ class PageFilesTest {
         val pages = fixture.canaryWorkspace
         val picture = upload(png(1000, 500))
 
-        // No page, a hidden page (maria can't see `hidden`), or a page gina only views: no upload.
-        assertEquals(HttpStatusCode.NotFound, fixture.maria.put(workspace, picture, null).status)
+        // A hidden page (maria can't see `hidden`), or a page gina only views: no upload.
         assertEquals(HttpStatusCode.NotFound, fixture.maria.put(workspace, picture, pages.hidden).status)
         assertEquals(HttpStatusCode.Forbidden, fixture.gina.put(workspace, picture, pages.shared).status)
         // A nonce that doesn't give the id: refused (nobody stores other bytes under an id).
@@ -100,7 +98,7 @@ class PageFilesTest {
         assertEquals("nosniff", read.headers["X-Content-Type-Options"])
         assertTrue(read.headers["Content-Security-Policy"]!!.contains("sandbox"))
         assertTrue(read.headers[HttpHeaders.ContentDisposition]!!.startsWith("attachment"))
-        assertEquals(HttpStatusCode.NotFound, fixture.admin.request(HttpMethod.Get, filePath(workspace, picture.id, null)).status, "no page")
+        assertEquals(HttpStatusCode.OK, fixture.admin.request(HttpMethod.Get, filePath(workspace, picture.id, null)).status, "without a page: docs/files.md §4")
         assertEquals(HttpStatusCode.NotFound, fixture.admin.request(HttpMethod.Get, filePath(workspace, picture.id, pages.shared)).status, "a page that doesn't name it")
         // Gina sees `shared` only: the file is on `open`.
         assertEquals(HttpStatusCode.NotFound, fixture.gina.request(HttpMethod.Get, filePath(workspace, picture.id, pages.open)).status)
@@ -109,21 +107,19 @@ class PageFilesTest {
         assertEquals(HttpStatusCode.NotFound, fixture.felix.request(HttpMethod.Get, filePath(workspace, picture.id, pages.open)).status)
         assertEquals(HttpStatusCode.NotFound, fixture.felix.request(HttpMethod.Get, filePath(fixture.workspaceB, picture.id, fixture.workspaceBPage)).status)
 
-        // Deleting the block keeps it readable through the page (undo, the trash) until a purge and the collector.
+        // Deleting the block keeps it readable through the page (undo, the trash).
         assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, TestDevice(), Change.BlockDelete(block)).status)
         assertEquals(HttpStatusCode.OK, fixture.admin.request(HttpMethod.Get, filePath(workspace, picture.id, pages.open)).status)
     }
 
     @Test
-    fun refusedUploads() = testApplication {
+    fun onlySafeImagesAreServedAsImages() = testApplication {
         val fixture = HostedCanaryFixture.build(this)
         val workspace = fixture.workspaceA
         val open = fixture.canaryWorkspace.open
-        assertEquals(HttpStatusCode.UnprocessableEntity, fixture.maria.put(workspace, upload("""<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>""".encodeToByteArray()), open).status)
-        assertTrue(FileErrors.FILE_UNSAFE_SVG in fixture.maria.lastBody)
-        assertEquals(HttpStatusCode.UnsupportedMediaType, fixture.maria.put(workspace, upload("%PDF-1.7".encodeToByteArray()), open).status)
-        assertEquals(HttpStatusCode.PayloadTooLarge, fixture.maria.put(workspace, upload(png(10, 10) + ByteArray(10_000_000)), open).status)
-        assertTrue(FileErrors.FILE_TOO_LARGE in fixture.maria.lastBody)
+        // Files of any type are FilesTest's; what isn't a safe image is stored but never served as one.
+        assertEquals(HttpStatusCode.Created, fixture.maria.put(workspace, upload("""<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>""".encodeToByteArray()), open).status)
+        assertEquals("application/octet-stream", info(fixture.maria.lastBody).mimeType)
         val safeSvg = upload("""<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>""".encodeToByteArray())
         assertEquals(HttpStatusCode.Created, fixture.maria.put(workspace, safeSvg, open).status, fixture.maria.lastBody)
         assertEquals("image/svg+xml", info(fixture.maria.lastBody).mimeType)
@@ -178,67 +174,6 @@ class PageFilesTest {
         assertEquals(listOf(320), info(fixture.gina.lastBody).variants)
     }
 
-    /** docs/iterations.md §14: a file only an iteration still shows stays until that iteration is deleted. */
-    @Test
-    fun theCollectorKeepsFilesOnlyAnIterationShows() = testApplication {
-        val fixture = HostedCanaryFixture.build(this)
-        val workspace = fixture.workspaceA
-        val open = fixture.canaryWorkspace.open
-        val image = upload(png(40, 20, color = 3))
-        assertEquals(HttpStatusCode.Created, fixture.maria.put(workspace, image, open).status)
-        val page = PageId.generate()
-        val block = BlockId.generate()
-        val device = TestDevice()
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, device, createPage(page, "Pictures", parentId = open, key = "a5"), createBlock(block, page, ImageMarkdown.of(image.id))).status)
-        val iteration = io.hiki.core.iterations.IterationId(io.hiki.core.model.newUuidV7())
-        val author = io.hiki.core.comments.CommentAuthorRef.Person(fixture.mariaId.value)
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, device, Change.PageSaveIteration(page, iteration, "With the picture", author)).status)
-        val service = fixture.open(workspace).service
-        val version = service.readState { view, _ -> view.block(block)!!.textVersion }
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, device, Change.BlockEditText(block, "No picture now", version)).status)
-        val store = FileStore(service) { System.currentTimeMillis() }
-        assertEquals(0, store.collect(0, 0), "the iteration still shows it")
-        assertTrue(store.file(image.id)!!.isReady)
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, device, Change.IterationDelete(iteration, author)).status)
-        assertEquals(1, store.collect(0, 0))
-        assertNull(store.file(image.id))
-    }
-
-    @Test
-    fun theCollectorKeepsReferencedFilesAndRemovesTheRest() = testApplication {
-        val fixture = HostedCanaryFixture.build(this)
-        val workspace = fixture.workspaceA
-        val open = fixture.canaryWorkspace.open
-        val kept = upload(png(40, 20, color = 1))
-        val dropped = upload(png(40, 20, color = 2))
-        val sameBytes = upload(kept.bytes)
-        for (file in listOf(kept, dropped, sameBytes)) assertEquals(HttpStatusCode.Created, fixture.maria.put(workspace, file, open).status)
-        val page = PageId.generate()
-        val block = BlockId.generate()
-        assertEquals(
-            HttpStatusCode.OK,
-            fixture.maria.push(workspace, TestDevice(), createPage(page, "Pictures", parentId = open, key = "a5"), createBlock(block, page, ImageMarkdown.of(kept.id))).status,
-        )
-        val store = FileStore(fixture.open(workspace).service) { System.currentTimeMillis() }
-        assertEquals(2, store.collect(referencedGraceMillis = 0, neverReferencedGraceMillis = 0), "the two unnamed ids go")
-        assertTrue(store.file(kept.id)!!.isReady)
-        assertNull(store.file(dropped.id))
-        assertNull(store.file(sameBytes.id))
-        assertContentEquals(kept.bytes, store.bytes(store.file(kept.id)!!), "the shared blob stays for the id still named")
-
-        // A deleted block still names it (undo, the trash); only after the page is purged does it go.
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, TestDevice(), Change.BlockDelete(block)).status)
-        assertEquals(0, store.collect(0, 0))
-        assertEquals(HttpStatusCode.OK, fixture.maria.push(workspace, TestDevice(), Change.PageDelete(page)).status)
-        assertEquals(HttpStatusCode.OK, fixture.admin.push(workspace, TestDevice(), Change.PagePurge(page)).status, fixture.admin.lastBody)
-        // The grace still applies on a normal sweep…
-        assertEquals(0, store.collect(FileStore.REFERENCED_GRACE_MILLIS, FileStore.NEVER_REFERENCED_GRACE_MILLIS))
-        assertTrue(store.file(kept.id)!!.unreferencedSince != null)
-        // …and a full workspace's sweep after the purge frees it at once.
-        assertEquals(1, store.collect(0, 0))
-        assertNull(store.file(kept.id))
-    }
-
     @Test
     fun uploadsCountAgainstTheQuotaAndAFullWorkspaceRefusesThem() = testApplication {
         val fixture = HostedCanaryFixture.build(this)
@@ -290,12 +225,12 @@ class PageFilesTest {
         assertEquals(320, small.variantWidth)
         val original = gina.download(picture.id, shared, null) as io.hiki.storage.files.Download.Bytes
         assertContentEquals(picture.bytes, original.bytes)
-        // Refusals: gina only views `shared`; a bad SVG is refused for good.
+        // Refusals: gina only views `shared`; a file over 20 MB is refused for good.
         val refused = kotlin.runCatching { gina.upload(picture.id, picture.nonce, shared, picture.bytes) }.exceptionOrNull()
         assertTrue(refused is io.hiki.storage.files.FileRefusedException, "$refused")
-        val svg = upload("""<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>""".encodeToByteArray())
-        val unsafe = kotlin.runCatching { admin.upload(svg.id, svg.nonce, shared, svg.bytes) }.exceptionOrNull()
-        assertEquals(FileErrors.FILE_UNSAFE_SVG, (unsafe as io.hiki.storage.files.FileRefusedException).code)
+        val huge = upload(ByteArray(20_000_001))
+        val tooLarge = kotlin.runCatching { admin.upload(huge.id, huge.nonce, shared, huge.bytes) }.exceptionOrNull()
+        assertEquals(FileErrors.FILE_TOO_LARGE, (tooLarge as io.hiki.storage.files.FileRefusedException).code)
         assertEquals(io.hiki.storage.files.Download.NotFound, gina.download(upload(png(5, 5)).id, shared, null))
     }
 
@@ -308,8 +243,8 @@ class PageFilesTest {
         fixture.felix.workspaceFeed(fixture.workspaceB)
         val source = FileStore(fixture.open(fixture.workspaceA).service) { System.currentTimeMillis() }
         val target = FileStore(fixture.open(fixture.workspaceB).service) { System.currentTimeMillis() }
-        assertEquals(1, target.import(source.export(listOf(picture.id)), "u:${fixture.felixId.value}"))
-        assertEquals(0, target.import(source.export(listOf(picture.id)), "u:${fixture.felixId.value}"), "already there")
+        assertEquals(listOf(picture.id), target.import(source.export(listOf(picture.id)), "u:${fixture.felixId.value}") { fixture.workspaceBPage })
+        assertEquals(emptyList(), target.import(source.export(listOf(picture.id)), "u:${fixture.felixId.value}") { fixture.workspaceBPage }, "already there")
         assertContentEquals(picture.bytes, target.bytes(target.file(picture.id)!!))
         assertEquals(picture.id, target.file(picture.id)!!.id)
     }

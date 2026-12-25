@@ -91,6 +91,9 @@ class AppKeysTextInputTest {
         val sessions = ArrayList<PlatformTextInputMethodRequest>()
         val session: PlatformTextInputMethodRequest? get() = sessions.lastOrNull()
 
+        /** How many sessions were started so far, ended ones included. */
+        var startedSessions = 0
+
         private val focused get() = checkNotNull(session) { "No text field has the keyboard" }
 
         fun backspace() = focused.run {
@@ -110,6 +113,7 @@ class AppKeysTextInputTest {
         val uikit = remember {
             PlatformTextInputInterceptor { request, _ ->
                 keyboard.sessions += request
+                keyboard.startedSessions++
                 try {
                     awaitCancellation()
                 } finally {
@@ -160,6 +164,48 @@ class AppKeysTextInputTest {
     }
 
     private fun PageEditorState.texts() = blocks.map { it.text }
+
+    /**
+     * A session that ends takes the keyboard from its view 10 ms later unless the next one has started: in an app that
+     * lags, the field lost its focus in the middle of a line. So typing must never restart the field's session.
+     */
+    @Test
+    fun typingInALineKeepsTheSession() = runComposeUiTest {
+        val editor = openEditor("First")
+        val keyboard = IosKeyboard()
+        showEditor(editor, keyboard, block = 0, caretAt = 5)
+        val startedBefore = keyboard.startedSessions
+        val typed = " line, **bold** \$x^2\$ `code` and more"
+        for (character in typed) press { keyboard.type(character.toString()) }
+        assertEquals("First$typed", editor.blockField.text.toString())
+        assertEquals(startedBefore, keyboard.startedSessions, "Typing restarted the text input session")
+    }
+
+    @Test
+    fun typingInTheTitleKeepsTheSession() = runComposeUiTest {
+        val editor = openEditor("First")
+        val keyboard = IosKeyboard()
+        showEditor(editor, keyboard, block = 0, caretAt = 5)
+        runOnIdle { editor.focusTarget!!.focusTitle() }
+        waitForIdle()
+        val startedBefore = keyboard.startedSessions
+        for (character in " of notes") press { keyboard.type(character.toString()) }
+        assertEquals("Page of notes", editor.titleField.text.toString())
+        assertEquals(startedBefore, keyboard.startedSessions, "Typing restarted the text input session")
+    }
+
+    @Test
+    fun typingInATableCellKeepsTheSession() = runComposeUiTest {
+        val editor = openEditor("| A | B |\n| --- | --- |\n| one | two |", "After")
+        val keyboard = IosKeyboard()
+        showEditor(editor, keyboard, block = 1, caretAt = 0)
+        onNodeWithText("one").performClick()
+        waitForIdle()
+        val startedBefore = keyboard.startedSessions
+        for (character in " \$x\$ more") press { keyboard.type(character.toString()) }
+        assertTrue("\$x\$ more" in keyboard.session!!.state.text)
+        assertEquals(startedBefore, keyboard.startedSessions, "Typing restarted the text input session")
+    }
 
     @Test
     fun backspaceInAnEmptyBlockDeletesItAndGoesUp() = runComposeUiTest {

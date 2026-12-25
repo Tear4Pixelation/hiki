@@ -27,6 +27,7 @@ enum class CommandScope(val label: String) {
     Edit("Edit"),
     Search("Search"),
     Type("Type"),
+    Files("Files"),
     Trash("Trash"),
     Sync("Sync"),
     Settings("Settings"),

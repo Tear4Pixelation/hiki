@@ -16,11 +16,14 @@ import io.hiki.core.model.PropertyId
 import io.hiki.core.model.TypeId
 import kotlinx.coroutines.launch
 
-/** What the content area shows: the open page, the Types overview or a type's screen (hiki/docs/ui-types.md). */
+/** What the content area shows: the open page, the Types overview, a type's screen (hiki/docs/ui-types.md) or Files (ui-files.md). */
 sealed interface ContentDestination {
     data object Page : ContentDestination
 
     data object TypesOverview : ContentDestination
+
+    /** The workspace's files (docs/ui-files.md). */
+    data object Files : ContentDestination
 
     /**
      * [focusName]: a new type, opened with the caret in its empty name. [openProperty]: opened with that property
@@ -35,8 +38,14 @@ class TypeNavigation {
     var destination: ContentDestination by mutableStateOf(ContentDestination.Page)
         private set
 
-    /** The overview or a type's screen is open: the sidebar's "Types" header is selected, no page row is. */
+    /** Something else than a page is open (the overview, a type's screen, Files): no page row is selected. */
     val showsTypes: Boolean get() = destination != ContentDestination.Page
+
+    val showsFiles: Boolean get() = destination == ContentDestination.Files
+
+    fun showFiles() {
+        destination = ContentDestination.Files
+    }
 
     fun showOverview() {
         destination = ContentDestination.TypesOverview
@@ -51,6 +60,8 @@ class TypeNavigation {
     }
 }
 
+private const val FILES_TITLE = "Files"
+
 /** One part of the breadcrumbs; [onClick] makes it a link ("Types" on a type's screen). */
 data class Breadcrumb(val label: String, val onClick: (() -> Unit)? = null)
 
@@ -58,6 +69,7 @@ data class Breadcrumb(val label: String, val onClick: (() -> Unit)? = null)
 fun typeBreadcrumbs(destination: ContentDestination, editing: TypeEditing, navigation: TypeNavigation): List<Breadcrumb> = when (destination) {
     ContentDestination.Page -> emptyList()
     ContentDestination.TypesOverview -> listOf(Breadcrumb(TypeTexts.OVERVIEW_TITLE))
+    ContentDestination.Files -> listOf(Breadcrumb(FILES_TITLE))
     is ContentDestination.Type -> listOf(
         Breadcrumb(TypeTexts.OVERVIEW_TITLE, onClick = navigation::showOverview),
         Breadcrumb(editing.registry?.type(destination.typeId)?.name.orEmpty()),
@@ -68,6 +80,7 @@ fun typeBreadcrumbs(destination: ContentDestination, editing: TypeEditing, navig
 fun typeScreenTitle(destination: ContentDestination, editing: TypeEditing): String? = when (destination) {
     ContentDestination.Page -> null
     ContentDestination.TypesOverview -> TypeTexts.OVERVIEW_TITLE
+    ContentDestination.Files -> FILES_TITLE
     is ContentDestination.Type -> editing.registry?.type(destination.typeId)?.name
 }
 
@@ -95,7 +108,8 @@ internal fun TypesContent(
 ) {
     val coroutineScope = rememberCoroutineScope()
     when (val destination = navigation.destination) {
-        ContentDestination.Page -> Unit
+        // Files is drawn by the shell (FilesPage).
+        ContentDestination.Page, ContentDestination.Files -> Unit
         ContentDestination.TypesOverview -> TypesOverview(
             editing = editing,
             onOpenType = { navigation.showType(it) },

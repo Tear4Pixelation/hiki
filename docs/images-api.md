@@ -4,7 +4,7 @@
 > `core/src/commonMain/kotlin/io/hiki/core/files/` (ids, formats, checks, wire types),
 > `core/.../markdown/ImageMarkdown.kt` (the block), `storage/src/commonMain/kotlin/io/hiki/storage/files/` (the client
 > cache, uploads and downloads), `server/.../files/` (routes, store, collector). KDoc is the reference; this page is
-> the map. Signatures below are the contract: the backend keeps them; ask before changing one.
+> the map. Files of any type use the same routes and cache: [files.md](files.md) §6, §8. Signatures below are the contract: the backend keeps them; ask before changing one.
 
 ## 1. The block (core, `io.hiki.core.markdown`)
 
@@ -121,7 +121,7 @@ sealed interface ImageLoad {
      */
     data class Pending(val uploaderUserId: String?, val width: Int, val height: Int, val stalled: Boolean) : ImageLoad
     data object Offline : ImageLoad            // "Not available offline"
-    data object NotFound : ImageLoad           // no access, or collected and nobody has it
+    data object NotFound : ImageLoad           // no access, deleted, or not a picture
 }
 
 enum class UploadState { Waiting, Uploading, WorkspaceFull, Failed }
@@ -165,7 +165,7 @@ All under `/api/v1/w/{workspaceId}`, authenticated, link sessions allowed. Error
 
 | Route | Who | Answer |
 |---|---|---|
-| `PUT /files/{id}?page={pageId}` header `Hiki-File-Nonce: <32 hex>`, body = the bytes | Edit on the page | 201 `FileInfo` (200 when it already existed); 400 `fileIdMismatch`; 413 `fileTooLarge` / `quotaExceeded`; 415 `fileUnsupportedType`; 422 `fileTooManyPixels` / `fileUnsafeSvg`; 404 page hidden; 403 `readOnly` |
+| `PUT /files/{id}?page={pageId}` header `Hiki-File-Nonce: <32 hex>`, body = the bytes | Edit on the page | 201 `FileInfo` (200 when it already existed); 400 `fileIdMismatch`; 410 `fileDeleted`; 413 `fileTooLarge` / `quotaExceeded`; 404 page hidden; (since files.md any type up to 20 MB is stored: what isn't a safe image is never served as one); 403 `readOnly` |
 | `GET /files/{id}?page={pageId}[&width=640]` | View on the page and the page references the file (or the uploader, 24 h) | the bytes; `Content-Type` from the sniffed format; `Hiki-Variant-Width: 640` (absent: the original); `Cache-Control: private, max-age=31536000, immutable`; 404 otherwise |
 | `GET /files/{id}/info?page={pageId}` | as GET | `FileInfo`; for a referenced file without bytes `state` = `pending` (or `stalled` after 24 h) with `uploaderUserId` and `since` |
 | `PUT /files/{id}/pending?page={pageId}` body `PendingFile` | Edit on the page | 204: the uploading device's declaration (before the bytes); ignored once the file is ready |

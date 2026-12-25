@@ -165,7 +165,13 @@ internal actual fun rememberImagePlatform(): ImagePlatform = remember { WebImage
 /** The web: the browser's file picker; pastes and drops arrive as DOM events ([installImageEventListeners]). */
 private object WebImagePlatform : ImagePlatform {
     override suspend fun pickImages(multiple: Boolean): List<ImageFile> = suspendCancellableCoroutine { continuation ->
-        pickFiles(multiple) { picked ->
+        openFilePicker(multiple, IMAGE_TYPES, MAX_READ) { picked ->
+            if (continuation.isActive) continuation.resume(picked?.let(::imageFilesOf).orEmpty())
+        }
+    }
+
+    override suspend fun pickFiles(multiple: Boolean): List<ImageFile> = suspendCancellableCoroutine { continuation ->
+        openFilePicker(multiple, accept = "", MAX_READ) { picked ->
             if (continuation.isActive) continuation.resume(picked?.let(::imageFilesOf).orEmpty())
         }
     }
@@ -178,9 +184,13 @@ private object WebImagePlatform : ImagePlatform {
     }
 }
 
+private const val IMAGE_TYPES =
+    "image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/svg+xml,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.svg"
+private const val MAX_READ: Double = ImageFile.MAX_READ_BYTES.toDouble()
+
 private fun imageFilesOf(list: JsAny): List<ImageFile> = (0 until arrayLength(list)).map { index ->
     val file = arrayItem(list, index)
-    ImageFile(fileName(file), bytesOf(fileBytes(file)))
+    ImageFile(fileName(file), bytesOf(fileBytes(file)), fileSize(file).toLong())
 }
 
 /** [array] (an `Int8Array`) as a [ByteArray]: four bytes per call through an `Int32Array` view, the rest one by one. */
@@ -224,6 +234,8 @@ private fun arrayItem(array: JsAny, index: Int): JsAny = js("array[index]")
 
 private fun fileName(file: JsAny): String = js("file.name")
 
+private fun fileSize(file: JsAny): Double = js("file.size")
+
 private fun fileBytes(file: JsAny): JsAny = js("file.bytes")
 
 private fun byteAt(array: JsAny, index: Int): Byte = js("array[index]")
@@ -239,22 +251,24 @@ private fun setInt(view: JsAny, index: Int, value: Int): Unit = js("(() => { vie
 private fun setByte(array: JsAny, index: Int, value: Int): Unit = js("(() => { array[index] = value; })()")
 
 /**
- * Opens the browser's file picker for images and calls [onPicked] with `[{name, bytes: Int8Array}]`, or null when the
- * user cancelled (the `cancel` event, where the browser has it).
+ * Opens the browser's file picker for the types [accept] ("": any) and calls [onPicked] with
+ * `[{name, size, bytes: Int8Array}]` (no bytes over [maxRead]), or null when the user cancelled (the `cancel` event, where
+ * the browser has it).
  */
-private fun pickFiles(multiple: Boolean, onPicked: (JsAny?) -> Unit): Unit = js(
+private fun openFilePicker(multiple: Boolean, accept: String, maxRead: Double, onPicked: (JsAny?) -> Unit): Unit = js(
     """{
         const input = document.createElement('input');
         input.type = 'file';
         input.multiple = multiple;
-        input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/svg+xml,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.svg';
+        if (accept) input.accept = accept;
         let settled = false;
         const settle = (value) => { if (!settled) { settled = true; onPicked(value); } };
         input.addEventListener('cancel', () => settle(null));
         input.addEventListener('change', () => {
             const files = Array.from(input.files || []);
             if (!files.length) { settle(null); return; }
-            Promise.all(files.map((file) => file.arrayBuffer().then((buffer) => ({ name: file.name, bytes: new Int8Array(buffer) }))))
+            Promise.all(files.map((file) => (file.size > maxRead ? Promise.resolve(new ArrayBuffer(0)) : file.arrayBuffer())
+                .then((buffer) => ({ name: file.name, size: file.size, bytes: new Int8Array(buffer) }))))
                 .then((list) => settle(list))
                 .catch(() => settle(null));
         });
@@ -280,6 +294,7 @@ private fun writeClipboardPng(bytes: JsAny, onDone: (Boolean) -> Unit): Unit = j
  * the dropped files with their position to [onDrop]. Returns a function that removes the listeners.
  */
 private fun listenToFiles(
+    maxRead: Double,
     acceptsPaste: () -> Boolean,
     onPaste: (JsAny) -> Boolean,
     onOver: (Double, Double) -> Boolean,
@@ -288,7 +303,8 @@ private fun listenToFiles(
 ): JsAny = js(
     """(() => {
         const ratio = () => window.devicePixelRatio || 1;
-        const read = (files) => Promise.all(files.map((file) => file.arrayBuffer().then((buffer) => ({ name: file.name, bytes: new Int8Array(buffer) }))));
+        const read = (files) => Promise.all(files.map((file) => (file.size > maxRead ? Promise.resolve(new ArrayBuffer(0)) : file.arrayBuffer())
+            .then((buffer) => ({ name: file.name, size: file.size, bytes: new Int8Array(buffer) }))));
         const hasFiles = (event) => !!event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files');
         const paste = (event) => {
             const data = event.clipboardData;
@@ -334,6 +350,7 @@ private fun callRemover(remover: JsAny): Unit = js("remover()")
 
 internal actual fun installImageEventListeners(listener: ImageEventListener): () -> Unit {
     val remover = listenToFiles(
+        MAX_READ,
         acceptsPaste = { listener.acceptsPaste() },
         onPaste = { list -> listener.onPasteFiles(imageFilesOf(list)) },
         onOver = { x, y -> listener.onDragOver(x.toFloat(), y.toFloat()) },

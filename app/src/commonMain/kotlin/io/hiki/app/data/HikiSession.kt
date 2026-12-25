@@ -89,9 +89,13 @@ class HikiSession private constructor(
             pages = store.stateView,
             databases = if (sqlite != null && engine != null) io.hiki.app.databases.StoreDatabaseBackend(sqlite, engine) else null,
             properties = sqlite?.let { StorePageProperties(it, engine) },
+            fileName = ::fileName,
         )
         return io.hiki.app.export.PageExporter(builder, math, beforeExport = { flush(EXPORT_FLUSH_TIMEOUT_MILLIS) }, images = editing.images)
     }
+
+    /** The current name of file [fileId] as this device knows it, or null. */
+    private fun fileName(fileId: io.hiki.core.files.FileId): String? = editing.files?.files?.known?.value?.get(fileId)?.name?.ifEmpty { null }
 
     /**
      * Iterations (docs/iterations.md §4): this session's view engine as a frozen-row source, for
@@ -115,6 +119,7 @@ class HikiSession private constructor(
             pages = store.stateView,
             databases = if (sqlite != null && engine != null) io.hiki.app.databases.StoreDatabaseBackend(sqlite, engine) else null,
             properties = sqlite?.let { StorePageProperties(it, engine) },
+            fileName = ::fileName,
         )
         return io.hiki.app.publish.ExportPublishGatherer(builder, store.stateView, math, workspaceName) { flush(EXPORT_FLUSH_TIMEOUT_MILLIS) }
     }
@@ -233,6 +238,11 @@ class HikiSession private constructor(
             // Images in pages (docs/images-api.md): the synced workspace's files; a local-only one keeps them on this device.
             val pageFiles = sync.files ?: sqliteStore?.let { sqlite -> io.hiki.storage.files.ClientFiles(sqlite.files, null, sessionScope) }
             editing.images = pageFiles?.let { io.hiki.app.images.PageImages(it) }
+            // Files of any type (docs/ui-files.md): the same uploads as images, with the workspace's list, names and rights
+            // (in memory only where the pages are too: previews and tests).
+            val files = io.hiki.app.files.FilesController(pageFiles ?: io.hiki.storage.files.InMemoryWorkspaceFiles(), pageFiles, sessionScope)
+            editing.files = files
+            sync.onFilesChanged = files::refreshShown
             sync.start(
                 onFirstSync = {
                     io.hiki.app.StartupMarks.mark("first-sync")

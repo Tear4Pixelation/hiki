@@ -900,6 +900,7 @@ private fun PageTreeSections(
             }
             if (typesHeader != null) {
                 TypesSectionHeader(typesHeader, inputKind, Modifier.padding(horizontal = SidebarMetrics.RailPaddingHorizontal))
+                typesHeader.files?.let { files -> FilesSectionHeader(files, Modifier.padding(horizontal = SidebarMetrics.RailPaddingHorizontal)) }
             }
             SidebarScrollArea(
                 listState = pagesListState,
@@ -1172,8 +1173,14 @@ private fun HeaderTooltip(text: String, content: @Composable () -> Unit) {
     )
 }
 
-/** The sidebar's "Types" header: [selected] while the overview or a type is open; [onOpen] the overview, [onNewType] its `+`. */
-internal class TypesHeaderModel(val selected: Boolean, val onOpen: () -> Unit, val onNewType: () -> Unit)
+/**
+ * The sidebar's "Types" header: [selected] while the overview or a type is open; [onOpen] the overview, [onNewType] its
+ * `+`. [files]: the "Files" header under it (docs/ui-files.md), null where there is no Files page.
+ */
+internal class TypesHeaderModel(val selected: Boolean, val onOpen: () -> Unit, val onNewType: () -> Unit, val files: FilesHeaderModel? = null)
+
+/** The sidebar's "Files" header: [selected] while the Files page is open. */
+internal class FilesHeaderModel(val selected: Boolean, val onOpen: () -> Unit)
 
 /** Test tags of the "Types" header (kept in sync with io.hiki.app.types.TypesTestTags). */
 internal object TypesHeaderTestTags {
@@ -1233,7 +1240,44 @@ internal fun TypesSectionHeader(model: TypesHeaderModel, inputKind: InputKind, m
     }
 }
 
+/** "Files" under "Types": the same header row without a `+`, 2 dp below it. */
+@Composable
+private fun FilesSectionHeader(model: FilesHeaderModel, modifier: Modifier = Modifier) {
+    val colorScheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val keyboardFocused = io.hiki.app.ui.focusVisible(interactionSource)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(SidebarTypesMetrics.Height / 2)
+    val container = when {
+        model.selected -> colorScheme.secondaryContainer
+        isHovered -> colorScheme.onSurface.copy(alpha = 0.08f)
+        else -> colorScheme.onSurface.copy(alpha = 0f)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .padding(top = SidebarTypesMetrics.FilesTop)
+            .fillMaxWidth()
+            .heightIn(min = SidebarTypesMetrics.Height)
+            .background(container, shape)
+            .then(if (keyboardFocused) Modifier.border(2.dp, colorScheme.secondary, shape) else Modifier)
+            .hoverable(interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = model.onOpen)
+            .semantics { heading() }
+            .padding(start = SidebarMetrics.SectionHeaderPaddingStart, end = SidebarMetrics.SectionHeaderPaddingEnd)
+            .testTag(io.hiki.app.files.FileTestTags.SIDEBAR_HEADER),
+    ) {
+        Text(
+            text = "Files",
+            style = SectionHeaderTextStyle.withThemeFontFamily(),
+            color = if (model.selected) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 private object SidebarTypesMetrics {
+    val FilesTop = 2.dp
+
     /** `.types-head{margin-top:6px;height:40px}`. */
     val Top = 6.dp
     val Height = 40.dp

@@ -53,21 +53,26 @@ internal actual fun rememberImagePlatform(): ImagePlatform {
 
 /** Android: the system picker (one image at a time); pastes and drops of images aren't supported yet. */
 private class AndroidImagePlatform(private val context: Context) : ImagePlatform {
-    override suspend fun pickImages(multiple: Boolean): List<ImageFile> {
-        val uri = AndroidImagePicker.pick() ?: return emptyList()
+    override suspend fun pickImages(multiple: Boolean): List<ImageFile> = pick("image/*", fallbackName = "image")
+
+    override suspend fun pickFiles(multiple: Boolean): List<ImageFile> = pick("*/*", fallbackName = "File")
+
+    private suspend fun pick(mimeType: String, fallbackName: String): List<ImageFile> {
+        val uri = AndroidImagePicker.pick(mimeType) ?: return emptyList()
         return withContext(Dispatchers.IO) {
             try {
                 val resolver = context.contentResolver
-                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
-                } ?: "image"
+                val (name, size) = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) (cursor.getString(0) ?: fallbackName) to (if (cursor.isNull(1)) 0L else cursor.getLong(1)) else null
+                } ?: (fallbackName to 0L)
+                if (size > ImageFile.MAX_READ_BYTES) return@withContext listOf(ImageFile(name, ByteArray(0), size))
                 val bytes = resolver.openInputStream(uri)?.use { input -> input.readBytes() } ?: return@withContext emptyList()
                 listOf(ImageFile(name, bytes))
             } catch (failure: IOException) {
-                println("Hiki: could not read the picked image: $failure")
+                println("Hiki: could not read the picked file: $failure")
                 emptyList()
             } catch (failure: SecurityException) {
-                println("Hiki: no permission for the picked image: $failure")
+                println("Hiki: no permission for the picked file: $failure")
                 emptyList()
             }
         }

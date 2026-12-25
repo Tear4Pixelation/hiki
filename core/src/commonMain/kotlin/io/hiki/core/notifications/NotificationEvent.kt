@@ -23,10 +23,13 @@ enum class NotificationKind {
     // docs/scheduler.md §4.3: a scheduled check found something of the recipient's (a link, a guest, an agent key), and
     // the weekly quiet-threads digest.
     LinkCheck, GuestCheck, AgentKeyCheck, CommentDigest,
+
+    // docs/files.md §5: a file the recipient uploaded has been on no page for a week.
+    FileCheck,
     ;
 
     /** A scheduled check's item (§4.3). */
-    val isCheck: Boolean get() = this == LinkCheck || this == GuestCheck || this == AgentKeyCheck || this == CommentDigest
+    val isCheck: Boolean get() = this == LinkCheck || this == GuestCheck || this == AgentKeyCheck || this == CommentDigest || this == FileCheck
 
     /** The Inbox's Mentions filter (ui-inbox.md "Filters"). */
     val isMention: Boolean get() = this == MentionInComment || this == MentionInPage

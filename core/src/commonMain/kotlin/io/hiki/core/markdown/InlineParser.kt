@@ -40,6 +40,12 @@ enum class InlineStyle {
      * [InlineSpan.dateTarget] the target after `hiki:date/` ([io.hiki.core.reminders.DateLink]). Atomic like a mention.
      */
     Date,
+
+    /**
+     * A file chip `[name](hiki:file/<id>)` (docs/files.md §3): [InlineSpan.content] is the stored name, a snapshot,
+     * [InlineSpan.fileTarget] the file. Atomic like a mention. (`![…](hiki:file/…)` is an image, not a chip.)
+     */
+    File,
 }
 
 /**
@@ -60,6 +66,8 @@ data class InlineSpan(
     val mentionTarget: io.hiki.core.access.UserId? = null,
     /** An [InlineStyle.Date]'s target after `hiki:date/` (parse it with [io.hiki.core.reminders.DateLink.parse]). */
     val dateTarget: String? = null,
+    /** The file an [InlineStyle.File] names. */
+    val fileTarget: io.hiki.core.files.FileId? = null,
 ) {
     val openingMarker: TextRange get() = TextRange(raw.start, content.start)
     val closingMarker: TextRange get() = TextRange(content.end, raw.end)
@@ -112,6 +120,7 @@ object InlineParser {
     private const val LINK_TARGET_PREFIX = "(hiki:page/"
     private const val MENTION_TARGET_PREFIX = "(hiki:user/"
     private const val DATE_TARGET_PREFIX = "(hiki:date/"
+    private const val FILE_TARGET_PREFIX = "(" + io.hiki.core.files.HikiFileUrl.PREFIX
 
     /**
      * Parses [text]. [caret] (the active field's collapsed caret, else null) keeps a run being typed formatted
@@ -278,6 +287,7 @@ object InlineParser {
         val closeBracket = index
         if (text.startsWith(MENTION_TARGET_PREFIX, startIndex = closeBracket + 1)) return parseMention(text, openBracket, closeBracket)
         if (text.startsWith(DATE_TARGET_PREFIX, startIndex = closeBracket + 1)) return parseDate(text, openBracket, closeBracket)
+        if (text.startsWith(FILE_TARGET_PREFIX, startIndex = closeBracket + 1)) return parseFile(text, openBracket, closeBracket)
         if (!text.startsWith(LINK_TARGET_PREFIX, startIndex = closeBracket + 1)) return null
         val targetStart = closeBracket + 1 + LINK_TARGET_PREFIX.length
         val closeParen = text.indexOf(')', startIndex = targetStart)
@@ -328,6 +338,21 @@ object InlineParser {
     }
 
     private const val MAX_DATE_TARGET = 200
+
+    /** `[name](hiki:file/<id>)`, exactly; not after a `!`, which makes it an image. */
+    private fun parseFile(text: String, openBracket: Int, closeBracket: Int): InlineSpan? {
+        if (closeBracket == openBracket + 1 || text.getOrNull(openBracket - 1) == '!') return null
+        val targetStart = closeBracket + 1 + FILE_TARGET_PREFIX.length
+        val closeParen = targetStart + io.hiki.core.files.FileId.LENGTH
+        if (text.getOrNull(closeParen) != ')') return null
+        val fileId = io.hiki.core.files.FileId.parse(text.substring(targetStart, closeParen)) ?: return null
+        return InlineSpan(
+            style = InlineStyle.File,
+            raw = TextRange(openBracket, closeParen + 1),
+            content = TextRange(openBracket + 1, closeBracket),
+            fileTarget = fileId,
+        )
+    }
 
     /**
      * Markdown for an @mention of [userId] labelled [displayName] (docs/comments.md §6): `[@Name](hiki:user/<id>)`.

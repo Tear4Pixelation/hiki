@@ -362,7 +362,7 @@ class MigrationTest {
         assertEquals("Tests", (parseDatabaseBlock(blocks.single().text)!!.views.getValue(slotId) as ViewSlot.Local).view.name)
         store.close()
         assertEquals(listOf(listOf<String?>("${SqliteHikiStore.schemaVersion}")), openConnection().rows("PRAGMA user_version"))
-        assertEquals(21, SqliteHikiStore.schemaVersion)
+        assertEquals(22, SqliteHikiStore.schemaVersion)
         // Version 21 (iterations): page_iterations and the snapshot cache, empty after the migration.
         assertEquals(listOf(listOf<String?>("0")), openConnection().rows("SELECT COUNT(*) FROM page_iterations"))
         assertEquals(listOf(listOf<String?>("0")), openConnection().rows("SELECT COUNT(*) FROM iteration_cache"))

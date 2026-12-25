@@ -1,24 +1,30 @@
 package io.hiki.storage.files
 
 import io.hiki.core.files.FileId
+import io.hiki.core.files.FileInfo
 import io.hiki.core.files.ImageFormat
 import io.hiki.core.files.ImageInfo
 import io.hiki.core.model.PageId
+import io.hiki.core.operations.HikiJson
 import io.hiki.core.sql.SqlRow
 import io.hiki.core.sql.SqlValue
 import io.hiki.storage.ClientDatabase
+import kotlinx.serialization.SerializationException
 
 /** A file in this device's cache (`local_files`). */
 class CachedFile internal constructor(
     val id: FileId,
     val nonce: String?,
-    val info: ImageInfo,
+    /** What it is as a picture; null: a file pages don't draw. */
+    val image: ImageInfo?,
     val byteSize: Long,
     val bytes: ByteArray,
     val state: String,
     val pageId: PageId?,
     val failure: String?,
     val createdAt: Long,
+    /** The name it was added under here; "" for pictures and downloads. */
+    val name: String,
 )
 
 /** A variant in this device's cache (`local_file_variants`). */
@@ -50,22 +56,29 @@ class ClientFileCache internal constructor(
         }.toMap()
     }
 
-    /** Files in [state] (oldest first). */
-    suspend fun filesIn(state: String): List<CachedFile> = database.read { executor ->
-        executor.query("SELECT $FILE_COLUMNS FROM local_files WHERE state = ? ORDER BY created_at", listOf(SqlValue.Text(state)), ::readFile)
+    /** The files in [state], oldest first (no bytes read: each can be 20 MB). */
+    suspend fun idsIn(state: String): List<FileId> = database.read { executor ->
+        executor.query("SELECT id FROM local_files WHERE state = ? ORDER BY created_at", listOf(SqlValue.Text(state))) { FileId(it.text(0)) }
     }
 
-    suspend fun putFile(id: FileId, nonce: String?, info: ImageInfo, bytes: ByteArray, state: String, pageId: PageId?) {
+    /** The state of [id] here, or null when this device doesn't keep it (no bytes read). */
+    suspend fun stateOf(id: FileId): String? = database.read { executor ->
+        executor.query("SELECT state FROM local_files WHERE id = ?", listOf(SqlValue.Text(id.value))) { it.text(0) }.firstOrNull()
+    }
+
+    /** Keeps a file; [image] null: not a picture pages draw. A file kept already only counts as used again. */
+    suspend fun putFile(id: FileId, nonce: String?, image: ImageInfo?, bytes: ByteArray, state: String, pageId: PageId?, name: String = "") {
         val at = now()
         database.transaction { executor ->
             executor.execute(
-                """INSERT INTO local_files(id, nonce, mime, width, height, animated, byte_size, bytes, state, page_id, failure, created_at, last_used_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                """INSERT INTO local_files(id, nonce, mime, width, height, animated, byte_size, bytes, state, page_id, failure, created_at, last_used_at, name)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET last_used_at = excluded.last_used_at""",
                 listOf(
-                    SqlValue.Text(id.value), SqlValue.textOrNull(nonce), SqlValue.Text(info.format.mimeType), SqlValue.Integer(info.width.toLong()),
-                    SqlValue.Integer(info.height.toLong()), SqlValue.boolean(info.animated), SqlValue.Integer(bytes.size.toLong()), SqlValue.Blob(bytes),
+                    SqlValue.Text(id.value), SqlValue.textOrNull(nonce), SqlValue.Text(image?.format?.mimeType ?: OTHER_MIME_TYPE), SqlValue.Integer((image?.width ?: 0).toLong()),
+                    SqlValue.Integer((image?.height ?: 0).toLong()), SqlValue.boolean(image?.animated ?: false), SqlValue.Integer(bytes.size.toLong()), SqlValue.Blob(bytes),
                     SqlValue.Text(state), SqlValue.textOrNull(pageId?.value), SqlValue.Integer(at), SqlValue.Integer(at),
+                    SqlValue.Text(name),
                 ),
             )
         }
@@ -73,6 +86,32 @@ class ClientFileCache internal constructor(
 
     suspend fun setState(id: FileId, state: String, failure: String? = null) = database.transaction { executor ->
         executor.execute("UPDATE local_files SET state = ?, failure = ? WHERE id = ?", listOf(SqlValue.Text(state), SqlValue.textOrNull(failure), SqlValue.Text(id.value)))
+    }
+
+    /** Renames a file that waits to upload. */
+    suspend fun setName(id: FileId, name: String) = database.transaction { executor ->
+        executor.execute("UPDATE local_files SET name = ? WHERE id = ?", listOf(SqlValue.Text(name), SqlValue.Text(id.value)))
+    }
+
+    /** What the server last said of the files whose chips this device shows (`known_files`). */
+    suspend fun knownFiles(): List<FileInfo> = database.read { executor -> executor.query("SELECT info FROM known_files") { it.text(0) } }.mapNotNull { json ->
+        try {
+            HikiJson.client.decodeFromString(FileInfo.serializer(), json)
+        } catch (malformed: SerializationException) {
+            null
+        }
+    }
+
+    suspend fun putKnown(infos: Collection<FileInfo>) {
+        if (infos.isEmpty()) return
+        database.transaction { executor ->
+            for (info in infos) {
+                executor.execute(
+                    "INSERT OR REPLACE INTO known_files(id, info) VALUES (?, ?)",
+                    listOf(SqlValue.Text(info.id), SqlValue.Text(HikiJson.client.encodeToString(FileInfo.serializer(), info))),
+                )
+            }
+        }
     }
 
     suspend fun delete(id: FileId) = database.transaction { executor ->
@@ -170,19 +209,23 @@ class ClientFileCache internal constructor(
         const val DEFAULT_BUDGET_BYTES: Long = 256L * 1024 * 1024
         const val RECENT_MILLIS: Long = 60_000
 
-        private const val FILE_COLUMNS = "id, nonce, mime, width, height, animated, byte_size, bytes, state, page_id, failure, created_at"
+        /** `local_files.mime` of a file pages don't draw. */
+        private const val OTHER_MIME_TYPE = "application/octet-stream"
+
+        private const val FILE_COLUMNS = "id, nonce, mime, width, height, animated, byte_size, bytes, state, page_id, failure, created_at, name"
         private const val VARIANT_COLUMNS = "file_id, width, height, mime, bytes, origin"
 
         private fun readFile(row: SqlRow) = CachedFile(
             id = FileId(row.text(0)),
             nonce = row.textOrNull(1),
-            info = ImageInfo(ImageFormat.ofMimeType(row.text(2)) ?: ImageFormat.Png, row.long(3).toInt(), row.long(4).toInt(), row.boolean(5)),
+            image = ImageFormat.ofMimeType(row.text(2))?.let { format -> ImageInfo(format, row.long(3).toInt(), row.long(4).toInt(), row.boolean(5)) },
             byteSize = row.long(6),
             bytes = row.blob(7),
             state = row.text(8),
             pageId = row.textOrNull(9)?.let(::PageId),
             failure = row.textOrNull(10),
             createdAt = row.long(11),
+            name = row.text(12),
         )
 
         private fun readVariant(row: SqlRow) = CachedVariant(

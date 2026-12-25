@@ -31,6 +31,9 @@ interface InboxNavigator {
 
     /** "Join <workspace>?" → Join. */
     fun joinWorkspace(workspaceId: String)
+
+    /** Opens a workspace that isn't the open one (a file's "Show in Files"). */
+    fun openWorkspace(workspaceId: String) = Unit
 }
 
 /**
@@ -142,6 +145,12 @@ class InboxController(
         val inShell = openInCurrentWorkspace
         // No current workspace id (a workspace without an account): everything is in the open workspace.
         if (inShell != null && (currentWorkspaceId == null || workspaceId == currentWorkspaceId)) inShell(pageId) else navigator.openPage(workspaceId, pageId, target)
+    }
+
+    /** An item leads to something else than a page of [workspaceId] (Files): switches there when it isn't open. */
+    fun showWorkspace(workspaceId: String) {
+        if (currentWorkspaceId != null && workspaceId != currentWorkspaceId) navigator.openWorkspace(workspaceId)
+        onPageOpenedElsewhere()
     }
 
     private var targetSerial = 0L

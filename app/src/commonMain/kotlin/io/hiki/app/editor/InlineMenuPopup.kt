@@ -295,6 +295,7 @@ internal val AppSlashCommand.icon
         AppSlashCommand.Database -> io.hiki.app.icons.DatabaseSymbols.TableRows
         AppSlashCommand.LinkProperty -> io.hiki.app.icons.DatabaseSymbols.DatasetLinked
         AppSlashCommand.Image -> io.hiki.app.icons.ImageSymbols.Image
+        AppSlashCommand.File -> io.hiki.app.icons.FileSymbols.AttachFile
         AppSlashCommand.Embed -> io.hiki.app.icons.EmbedSymbols.Stacks
         AppSlashCommand.Canvas -> io.hiki.app.icons.CanvasSymbols.DashboardCustomize
         AppSlashCommand.Reminder -> io.hiki.app.icons.ReminderSymbols.Alarm

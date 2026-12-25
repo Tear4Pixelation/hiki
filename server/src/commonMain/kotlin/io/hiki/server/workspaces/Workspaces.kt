@@ -745,6 +745,12 @@ class Workspaces(
     /** Called after a workspace's metadata (its icon or name) changed; the module wires the socket registry in. */
     var onMetadataChanged: (String) -> Unit = {}
 
+    /** Called after a file was renamed or deleted, with where it was (docs/files.md §6); the module wires the sockets in. */
+    internal var onFilesChanged: (OpenWorkspace, io.hiki.server.files.FileFacts) -> Unit = { _, _ -> }
+
+    /** Called after a file was kept or deleted: nobody needs to hear that it is unused (docs/files.md §5). */
+    internal var onFileSettled: suspend (String, io.hiki.core.files.FileId) -> Unit = { _, _ -> }
+
     /**
      * Called after a user's hidden set changed (§7a GR5: principal key, the set's version, the workspace just hidden or
      * null); the module wires the socket registry in (`me.hiddenChanged`, no more nudges for a hidden workspace).

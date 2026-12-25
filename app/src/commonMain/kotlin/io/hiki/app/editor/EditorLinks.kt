@@ -189,8 +189,10 @@ object EditorLinks {
         }
         // Date and reminder chips too (docs/scheduler.md §2: Backspace on the chip removes the date).
         val dates = if (text.contains("hiki:date/")) io.hiki.core.reminders.DateLinks.spansIn(text).map { (span) -> TextRange(span.raw.start, span.raw.end) } else emptyList()
-        if (formulas.isEmpty() && mentions.isEmpty() && dates.isEmpty()) return links
-        return (links + formulas + mentions + dates).sortedBy { it.start }
+        // File chips (docs/ui-files.md).
+        val files = io.hiki.core.markdown.FileLinkSyntax.linksIn(text).map { TextRange(it.raw.start, it.raw.end) }
+        if (formulas.isEmpty() && mentions.isEmpty() && dates.isEmpty() && files.isEmpty()) return links
+        return (links + formulas + mentions + dates + files).sortedBy { it.start }
     }
 
     /** A caret inside an atomic item moves to its end when moving [forward], else to its start. */

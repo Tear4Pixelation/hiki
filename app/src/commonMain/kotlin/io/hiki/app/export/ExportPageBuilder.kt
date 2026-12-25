@@ -27,6 +27,8 @@ import io.hiki.core.embeds.EmbedResolution
 import io.hiki.core.embeds.EmbedResolver
 import io.hiki.core.embeds.EmbedSource
 import io.hiki.core.embeds.InlineFormulas
+import io.hiki.core.files.FileId
+import io.hiki.core.markdown.FileLinkSyntax
 import io.hiki.core.markdown.PageLinkSyntax
 import io.hiki.core.export.ExportBlock
 import io.hiki.core.export.ExportPage
@@ -116,6 +118,8 @@ class ExportPageBuilder(
     private val pages: StateView,
     private val databases: DatabaseBackend?,
     private val properties: PagePropertiesSource?,
+    /** A file's current name for its chips (docs/files.md §9); null: not known, the stored name stays. */
+    private val fileName: (FileId) -> String? = { null },
 ) {
     /**
      * The export model of page [pageId] with [options] (only `includeSubpages`, `includeProperties` and
@@ -234,7 +238,7 @@ class ExportPageBuilder(
     private suspend fun exportBlock(pageId: PageId, block: Block, options: ExportOptions, publishing: Publishing?): ExportBlock {
         val syntax = BlockSyntax.of(block.text)
         if (syntax.isDatabase) return databaseBlock(pageId, block, publishing)
-        val text = withCurrentLinkTitles(block.text)
+        val text = FileLinkSyntax.refreshSnapshots(withCurrentLinkTitles(block.text), fileName)
         if (!text.contains("{=")) return ExportBlock.Text(text)
         val formulas = InlineFormulas.of(text)
         if (formulas.isEmpty()) return ExportBlock.Text(text)

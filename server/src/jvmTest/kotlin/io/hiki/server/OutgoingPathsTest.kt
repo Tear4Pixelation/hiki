@@ -260,9 +260,11 @@ class OutgoingPathsTest {
      * as an [Outgoing] made by the caller's own gate (`DeviceGate.fileBytes` / `fileInfo`, null unless the gate admits
      * the page the request names, after the route checked that a block of that page references the file), and the 201 /
      * 204 answers as `DeviceGate.emptyBody()`. `respondFileInfo` and `respondInert` take the gate and the page and write
-     * nothing else; their call sites and `respondOutgoing` are permitted anywhere in the `files` package.
+     * nothing else; their call sites and `respondOutgoing` are permitted anywhere in the `files` package. Without a page
+     * the gate decides from its own visibility over the file's facts (docs/files.md §4: `fileUse`, `fileList`, `fileEntry`,
+     * `fileNames`); `respondFileEntry` only calls those.
      */
-    private val fileHelperCall = Regex("""\b(respondOutgoing|respondFileInfo|respondInert)\(""")
+    private val fileHelperCall = Regex("""\b(respondOutgoing|respondFileInfo|respondFileEntry|respondInert)\(""")
 
     /** Calls that write to a client; `respondError` is always gate-made, so its call sites need no listing. */
     private val writing = Regex("""\b(respond(?!Error\()[A-Za-z]*\(|writeFully\(|send\(Frame)""")

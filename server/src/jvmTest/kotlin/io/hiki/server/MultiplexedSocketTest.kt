@@ -4,13 +4,21 @@ import io.hiki.core.access.AccessCommand
 import io.hiki.core.access.AccessLevel
 import io.hiki.core.access.Subject
 import io.hiki.core.access.UserId
+import io.hiki.core.files.FileApi
+import io.hiki.core.files.FileIds
+import io.hiki.core.markdown.FileLinkSyntax
+import io.hiki.core.model.BlockId
 import io.hiki.core.model.PageId
 import io.hiki.core.sync.SocketLimits
 import io.hiki.core.sync.SyncApi
 import io.hiki.server.access.nextText
 import io.hiki.server.access.textsWithin
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.delete
 import io.ktor.client.request.header
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
@@ -69,6 +77,41 @@ class MultiplexedSocketTest {
             // Presence for an open page is accepted silently (M8.9's seam); nothing comes back.
             send(Frame.Text("""{"presence":{"workspaceId":"$workspaceId","pageId":"${pages[7].value}"}}"""))
             assertEquals(emptyList(), textsWithin(300.milliseconds))
+        }
+    }
+
+    /** Files changed (docs/files.md §6): only who sees the renamed or deleted file hears that some file changed. */
+    @Test
+    fun onlyThoseWhoSeeAFileHearThatFilesChanged() = testApplication {
+        val server = TestServer()
+        application { hikiModule(server.config) }
+        val client = testClient(server)
+        startApplication()
+        val service = application.attributes[SyncServiceKey]
+        val workspaceId = service.workspaceId
+        val owner = TestDevice()
+        val (sharedPage, hiddenPage) = List(2) { PageId.generate() }
+        val fileIds = listOf(sharedPage, hiddenPage).mapIndexed { index, pageId ->
+            client.push(owner.operation(createPage(pageId, "Page $index", key = "a$index")))
+            val bytes = "file $index".encodeToByteArray()
+            val nonce = FileIds.newNonce()
+            val fileId = FileIds.derive(nonce, bytes)
+            val upload = client.put(FileApi.filePath(workspaceId, fileId) + "?page=${pageId.value}") {
+                header(FileApi.NONCE_HEADER, FileIds.nonceHex(nonce))
+                header(FileApi.NAME_HEADER, FileApi.encodeName("file$index.txt"))
+                setBody(bytes)
+            }
+            assertEquals(HttpStatusCode.Created, upload.status)
+            client.push(owner.operation(createBlock(BlockId.generate(), pageId, FileLinkSyntax.write(fileId, "file$index.txt"))))
+            fileId
+        }
+        service.applyAccessCommand(LOCAL_OWNER_PRINCIPAL, AccessCommand.SetEntry(sharedPage, Subject.User(UserId("guest")), AccessLevel.View))
+        client.webSocket(SyncApi.SYNC_SOCKET_PATH, { header(DEBUG_PRINCIPAL_HEADER, "u:guest") }) {
+            assertEquals("""{"feed":{"workspaceId":"$workspaceId"}}""", nextText())
+            assertEquals(HttpStatusCode.NoContent, client.delete(FileApi.filePath(workspaceId, fileIds[1])).status)
+            assertEquals(emptyList(), textsWithin(300.milliseconds), "a file on a page the guest can't see")
+            assertEquals(HttpStatusCode.NoContent, client.delete(FileApi.filePath(workspaceId, fileIds[0])).status)
+            assertEquals("""{"files":{"workspaceId":"$workspaceId"}}""", nextText())
         }
     }
 

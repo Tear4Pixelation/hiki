@@ -81,7 +81,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import io.hiki.app.platform.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -109,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.hiki.app.files.icon
 import io.hiki.app.icons.DatabaseSymbols
 import io.hiki.app.icons.FontSymbols
 import io.hiki.app.icons.InboxSymbols
@@ -116,12 +116,14 @@ import io.hiki.app.icons.MaterialSymbols
 import io.hiki.app.icons.PageIcons
 import io.hiki.app.icons.SearchSymbols
 import io.hiki.app.icons.ShareSymbols
+import io.hiki.app.platform.onPreviewKeyEvent
 import io.hiki.app.sharing.PersonAvatar
 import io.hiki.app.ui.menu.HikiMenu
 import io.hiki.app.ui.menu.HikiMenuContent
 import io.hiki.app.ui.menu.HikiMenuGroupScope
 import io.hiki.app.ui.menu.HikiMenuPlacement
 import io.hiki.app.ui.snackbar.LocalHikiSnackbars
+import io.hiki.core.files.FileType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -917,11 +919,13 @@ private fun GroupHeading(group: InboxGroup, controller: InboxController, closeAf
     val clickable = group.kind == InboxGroupKind.Page
     val title = when (group.kind) {
         InboxGroupKind.Page -> group.pageTitle ?: "Untitled"
+        InboxGroupKind.Files -> "Files"
         InboxGroupKind.Account -> "Account"
         InboxGroupKind.Invitations -> "Invitations"
     }
     val icon = when (group.kind) {
         InboxGroupKind.Page -> PageIcons.forKey(group.pageIcon, filled = false)
+        InboxGroupKind.Files -> io.hiki.app.icons.FileSymbols.FolderOpen
         InboxGroupKind.Account -> ShareSymbols.Person
         InboxGroupKind.Invitations -> DatabaseSymbols.Workspaces
     }
@@ -1313,6 +1317,8 @@ private fun RowAvatar(row: InboxRow, tile: Color, unread: Boolean, topInset: Dp)
     val modifier = Modifier.testTag(InboxTestTags.ROW_AVATAR)
     when {
         lead.kind == io.hiki.core.notifications.NotificationKind.NewSignIn || lead.kind == io.hiki.core.notifications.NotificationKind.ResetLinkCreated -> IconAvatar(InboxSymbols.Devices, unreadColors, topInset, modifier)
+        // Nothing is wrong with the file: its type's icon, in the colours of every other avatar.
+        lead.isFileCheck -> IconAvatar(FileType.of(lead.check?.subjectName.orEmpty()).icon, unreadColors, topInset, modifier)
         lead.kind.isCheck -> IconAvatar(
             when (lead.kind) {
                 io.hiki.core.notifications.NotificationKind.GuestCheck -> InboxSymbols.Devices

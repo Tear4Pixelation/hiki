@@ -44,6 +44,8 @@ internal actual fun rememberImagePlatform(): ImagePlatform = IosImagePlatform
 private object IosImagePlatform : ImagePlatform {
     override suspend fun pickImages(multiple: Boolean): List<ImageFile> = IosPhotoPicker.pick(multiple)
 
+    override suspend fun pickFiles(multiple: Boolean): List<ImageFile> = IosDocumentPicker.pick(multiple)
+
     override fun clipboardImages(): List<ImageFile>? {
         val pasteboard = UIPasteboard.generalPasteboard
         if (!pasteboard.hasImages) return null

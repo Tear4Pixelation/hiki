@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.drawBehind
 import io.hiki.app.editor.MarkdownStyles
+import io.hiki.app.editor.drawFileChips
 import io.hiki.core.canvas.CanvasFallback
 import io.hiki.core.canvas.CanvasItem
 import io.hiki.core.canvas.CanvasItemType
@@ -76,7 +77,10 @@ internal class CardText(val layouts: List<PlacedText>, val contentHeightDp: Doub
  * [display] maps a tapped offset back to the Markdown, review round 1: double-click places the caret there), or a list
  * marker / title ([display] null).
  */
-internal class PlacedText(val layout: TextLayoutResult, val left: Float, val top: Float, val blockIndex: Int = -1, val display: io.hiki.core.markdown.DisplayText? = null)
+internal class PlacedText(val layout: TextLayoutResult, val left: Float, val top: Float, val blockIndex: Int = -1, val display: io.hiki.core.markdown.DisplayText? = null, val chipped: io.hiki.app.editor.ChippedText? = null) {
+    /** The offset in the block's Markdown of [offset] in the measured text (null for a marker or title). */
+    fun rawOffsetOf(offset: Int): Int? = display?.displayToRaw(chipped?.map?.toSource(offset) ?: offset)
+}
 
 /** The editor's list gutter and indent step (PageEditor: GutterWidth, IndentStep), so a card reads the same edited or not. */
 private const val LIST_GUTTER_DP = 24f
@@ -150,7 +154,7 @@ internal class CanvasTextCache {
 }
 
 /** The styles a card's blocks are drawn in: the editor's Markdown styles in [textColor]. */
-internal class CanvasTextStyles(val markdown: MarkdownStyles, val textColor: Color, val frameTitle: TextStyle, val frameHeadingTitle: TextStyle, val pageCardTitle: TextStyle, val label: TextStyle)
+internal class CanvasTextStyles(val markdown: MarkdownStyles, val textColor: Color, val frameTitle: TextStyle, val frameHeadingTitle: TextStyle, val pageCardTitle: TextStyle, val label: TextStyle, val fileLooks: io.hiki.app.editor.FileChipLooks? = null)
 
 /**
  * A block as a card draws it (review round 1: exactly as the editor lays it out, so editing moves nothing): its display
@@ -164,14 +168,21 @@ internal class BlockDisplay(
     val marker: String?,
     val indentLevel: Int,
     val padding: androidx.compose.foundation.layout.PaddingValues,
+    /** The block's file chips (docs/ui-files.md); null: none. */
+    val chipped: io.hiki.app.editor.ChippedText? = null,
 )
 
-internal fun blockDisplay(text: String, styles: MarkdownStyles, pageTitle: (PageId) -> String?): BlockDisplay {
+internal fun blockDisplay(text: String, styles: MarkdownStyles, pageTitle: (PageId) -> String?, fileLooks: io.hiki.app.editor.FileChipLooks? = null): BlockDisplay {
     val parsed = InlineParser.parse(text)
     val syntax = parsed.syntax
     val kind = syntax.innerKind
     val display = DisplayProjection.project(parsed, keepCodeMarkers = false, pageTitle = pageTitle)
-    val body = styles.displayText(display, highlight = null, checked = syntax.checked, codeLanguage = syntax.codeLanguage.takeIf { kind == BlockKind.CodeBlock })
+    val chipped = if (fileLooks == null || "hiki:file/" !in text || syntax.kind.isFenced) null else io.hiki.app.editor.ChippedText.forDisplay(text, display, null, fileView = fileLooks::viewOf)
+    val body = if (chipped == null) {
+        styles.displayText(display, highlight = null, checked = syntax.checked, codeLanguage = syntax.codeLanguage.takeIf { kind == BlockKind.CodeBlock })
+    } else {
+        styles.displayText(display, highlight = null, checked = syntax.checked, chipped = chipped, fileColors = fileLooks?.colors)
+    }
     val marker = when (kind) {
         BlockKind.BulletItem -> "•"
         BlockKind.NumberedItem -> "${syntax.writtenNumber.coerceAtLeast(1)}."
@@ -186,7 +197,7 @@ internal fun blockDisplay(text: String, styles: MarkdownStyles, pageTitle: (Page
     val shown = when (kind) {
         BlockKind.Divider -> BlockDisplay(AnnotatedString("———"), styles.textStyleFor(kind), null, null, 0, padding)
         BlockKind.Table -> BlockDisplay(AnnotatedString("▦ Table"), styles.textStyleFor(kind), null, null, 0, padding)
-        else -> BlockDisplay(body, styles.textStyleFor(kind), display, marker, if (marker != null) syntax.indentLevel else 0, padding)
+        else -> BlockDisplay(body, styles.textStyleFor(kind), display, marker, if (marker != null) syntax.indentLevel else 0, padding, chipped)
     }
     return shown
 }
@@ -224,7 +235,7 @@ internal fun measureCard(
         }
         // The editor's layout: each block its vertical padding, list text right of a 24 dp gutter (plus its indent).
         else -> for ((index, block) in item.blocks.withIndex()) {
-            val shown = blockDisplay(block.text, styles.markdown, pageTitle)
+            val shown = blockDisplay(block.text, styles.markdown, pageTitle, styles.fileLooks)
             top += with(density) { shown.padding.calculateTopPadding().toPx() }
             val indent = shown.indentLevel * INDENT_STEP_DP * density.density
             val textLeft = if (shown.marker != null) indent + LIST_GUTTER_DP * density.density else 0f
@@ -234,7 +245,7 @@ internal fun measureCard(
                 val markerLayout = measurer.measure(AnnotatedString(shown.marker), style.copy(color = styles.markdown.mutedTextColor), density = density, layoutDirection = LayoutDirection.Ltr)
                 layouts += PlacedText(markerLayout, indent, top)
             }
-            layouts += PlacedText(layout, textLeft, top, index, shown.display)
+            layouts += PlacedText(layout, textLeft, top, index, shown.display, shown.chipped)
             top += layout.size.height + with(density) { shown.padding.calculateBottomPadding().toPx() }
         }
     }
@@ -318,7 +329,13 @@ internal fun DrawScope.drawCanvasItems(state: CanvasState, input: CanvasDrawInpu
                             val scroll = (state.scrollOf(item.id) * unit).toFloat()
                             clipRectSafely(left, top, width, height) {
                                 for (placed in text.layouts) {
-                                    drawText(placed.layout, topLeft = Offset(left + CanvasMetrics.CARD_PADDING * unit + placed.left, top + placed.top - scroll))
+                                    val textLeft = left + CanvasMetrics.CARD_PADDING * unit + placed.left
+                                    val textTop = top + placed.top - scroll
+                                    val fileLooks = input.styles.fileLooks
+                                    if (placed.chipped != null && fileLooks != null) {
+                                        translate(textLeft, textTop) { drawFileChips(placed.layout, placed.chipped, fileLooks, place = "") }
+                                    }
+                                    drawText(placed.layout, topLeft = Offset(textLeft, textTop))
                                 }
                                 if (item.type == CanvasItemType.PageCard) {
                                     // The page glyph: a small rounded sheet in `primary`.

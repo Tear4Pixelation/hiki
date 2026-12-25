@@ -172,7 +172,7 @@ internal fun itemLabel(item: CanvasItem): String = when (item.type) {
     CanvasItemType.Image -> "Image"
     CanvasItemType.PageCard -> io.hiki.core.canvas.pageCardLabel(item.head.text) ?: "Page"
     CanvasItemType.Connector -> item.head.text.trim().lineSequence().firstOrNull()?.trim()?.take(80)?.ifBlank { null } ?: "Arrow"
-    else -> io.hiki.core.markdown.DisplayProjection.project(io.hiki.core.markdown.InlineParser.parse(item.head.text), pageTitle = { null }).text
+    else -> io.hiki.app.editor.withFileNames(io.hiki.core.markdown.DisplayProjection.project(io.hiki.core.markdown.InlineParser.parse(item.head.text), pageTitle = { null }).text)
         .lineSequence().firstOrNull()?.trim()?.take(80)?.ifBlank { "Text" } ?: "Text"
 }
 

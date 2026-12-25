@@ -250,7 +250,7 @@ internal object ExportDocument {
         return runs
     }
 
-    private val OPAQUE = setOf(InlineStyle.Code, InlineStyle.Formula, InlineStyle.Math, InlineStyle.PageLink, InlineStyle.Mention, InlineStyle.Date)
+    private val OPAQUE = setOf(InlineStyle.Code, InlineStyle.Formula, InlineStyle.Math, InlineStyle.PageLink, InlineStyle.Mention, InlineStyle.Date, InlineStyle.File)
 
     private fun unescape(label: String): String = buildString {
         var index = 0

@@ -277,7 +277,16 @@ data class SocketServerMessage(
     val liveOff: SocketLiveOff? = null,
     /** `{"carets":{"workspaceId","pageId","carets":[…]}}` (RTC R4): the other viewers' carets on an open page. */
     val carets: SocketCaretList? = null,
+    /**
+     * `{"files":{"workspaceId"}}` (docs/files.md §6): a file the receiver may see was renamed or deleted. Ask again for
+     * the names shown and the list. Older apps ignore it.
+     */
+    val files: SocketFiles? = null,
 )
+
+/** The workspace whose files changed; deliberately no ids. */
+@Serializable
+data class SocketFiles(val workspaceId: String)
 
 /**
  * The carets of one open page's other viewers (RTC R4), as the receiving socket may see them: one per socket (a person

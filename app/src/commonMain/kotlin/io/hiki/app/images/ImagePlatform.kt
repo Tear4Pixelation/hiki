@@ -3,8 +3,16 @@ package io.hiki.app.images
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 
-/** A picked, pasted or dropped file: its name (for messages) and all its bytes. */
-internal class ImageFile(val name: String, val bytes: ByteArray)
+/**
+ * A picked, pasted or dropped file: its name and all its bytes. A file over [MAX_READ_BYTES] isn't read: [byteSize] says
+ * how large it is, [bytes] is empty.
+ */
+internal class ImageFile(val name: String, val bytes: ByteArray, val byteSize: Long = bytes.size.toLong()) {
+    companion object {
+        /** Far over what can be uploaded (`FileRules`, `ImageRules`) or scaled down: such a file is only refused, never loaded. */
+        const val MAX_READ_BYTES: Long = 100_000_000
+    }
+}
 
 /** Whether [file] is an image Hiki knows (by its header, or an SVG by its name): a paste of other files stays text. */
 internal fun looksLikeImage(file: ImageFile): Boolean =
@@ -14,6 +22,12 @@ internal fun looksLikeImage(file: ImageFile): Boolean =
 internal interface ImagePlatform {
     /** The platform's file picker for images ([multiple]: several at once where it can); empty when cancelled. */
     suspend fun pickImages(multiple: Boolean): List<ImageFile>
+
+    /**
+     * The platform's file picker for files of any type (docs/ui-files.md). Called undispatched from a click: the browser
+     * opens its picker only then.
+     */
+    suspend fun pickFiles(multiple: Boolean): List<ImageFile>
 
     /**
      * The image files on the clipboard right now, read synchronously for Ctrl+V (the desktop's AWT clipboard: copied

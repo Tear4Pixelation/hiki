@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import io.hiki.app.editor.HistoryArea
 import io.hiki.app.editor.PageEditing
 import io.hiki.app.editor.findSeed
+import io.hiki.app.files.pickAndUpload
 import io.hiki.app.icons.MaterialSymbols
 import io.hiki.app.platform.horizontalResizePointerIcon
 import io.hiki.app.platform.primaryInputKind
@@ -119,6 +120,7 @@ import io.hiki.app.sync.SubpropertyConflictDialogState
 import io.hiki.app.sync.UnsavedOperation
 import io.hiki.app.data.toSidebar
 import io.hiki.app.properties.LocalOpenType
+import io.hiki.app.sidebar.FilesHeaderModel
 import io.hiki.app.sidebar.TypesHeaderModel
 import io.hiki.app.types.Breadcrumb
 import io.hiki.app.types.TypeEditing
@@ -292,6 +294,9 @@ fun AppShell(
     }
     val trash by store.trash.collectAsState()
     val showsTypes = types != null && typeNavigation.showsTypes
+    // The workspace's files (docs/ui-files.md); a link session has no Files page, only its pages' chips.
+    val files = editing?.files
+    val hasFilesPage = files != null && types != null && identity?.showsWorkspaceActions != false
     // Presence (A28): the page in view has a page subscription; the user is announced on it while the window is
     // visible and "Show others when I'm on a page" is on. The facepile (ui-presence.md, alternative A) shows the others.
     val editorPreferences = io.hiki.app.settings.LocalDevicePreferences.current?.editor
@@ -816,6 +821,7 @@ fun AppShell(
     fun isNavigable(entry: NavigationEntry): Boolean = when (entry) {
         is NavigationEntry.Page -> entry.pageId.value !in lostPages && PageTreeEdits.find(store.tree.value, entry.pageId) != null
         NavigationEntry.TypesOverview -> types != null
+        NavigationEntry.Files -> types != null && files != null
         is NavigationEntry.Type -> types?.registry?.type(entry.typeId) != null
         is NavigationEntry.Iterations -> iterations != null && entry.pageId.value !in lostPages && PageTreeEdits.find(store.tree.value, entry.pageId) != null
     }
@@ -831,6 +837,7 @@ fun AppShell(
         when (entry) {
             is NavigationEntry.Page -> actions.open(entry.pageId)
             NavigationEntry.TypesOverview -> typeNavigation.showOverview()
+            NavigationEntry.Files -> typeNavigation.showFiles()
             is NavigationEntry.Type -> typeNavigation.showType(entry.typeId)
             is NavigationEntry.Iterations -> {
                 actions.open(entry.pageId)
@@ -1238,7 +1245,10 @@ fun AppShell(
     }
     val currentTitle = if (showsTypes && types != null) typeScreenTitle(typeNavigation.destination, types) else pageTitle
     val pageContent: @Composable (PageContentPlacement) -> Unit = { placement ->
-        if (showsTypes && types != null) {
+        if (showsTypes && typeNavigation.showsFiles && files != null) {
+            // Phones have the title in the top app bar.
+            io.hiki.app.files.FilesPage(files, placement.horizontalPadding, placement.topPadding, showTitle = !placement.showBreadcrumbs)
+        } else if (showsTypes && types != null) {
             TypesContent(
                 editing = types,
                 navigation = typeNavigation,
@@ -1297,6 +1307,9 @@ fun AppShell(
         val movedTarget = openPageId?.let { movedPages[it] }?.takeIf { PageTreeEdits.find(tree, PageId(openPageId)) == null }
         if (paneNotice != null) {
             paneNotice()
+        } else if (showsTypes && typeNavigation.showsFiles) {
+            // The open page's notices and rights are the page's; every file has its own.
+            pageContent(placement)
         } else if (openPageId != null && movedTarget != null) {
             // Moved to a workspace the user can view (move-across-workspaces.md §2.6): the editor closes, the pane says
             // where, and Open goes there. Back in this workspace (Undo), the page is in the tree again and opens as usual.
@@ -1356,17 +1369,26 @@ fun AppShell(
     val shownPageContent: @Composable (PageContentPlacement) -> Unit = { placement ->
         Box(Modifier.fillMaxSize().workspaceSwitchPage()) { switchedPageContent(placement) }
     }
+    fun openFiles() {
+        typeNavigation.showFiles()
+        inbox?.onPageOpenedElsewhere()
+    }
     val typesHeader = types?.let { editor ->
         TypesHeaderModel(
-            selected = showsTypes,
+            selected = showsTypes && !typeNavigation.showsFiles,
             onOpen = typeNavigation::showOverview,
             onNewType = { editor.createAndOpen(typeNavigation, coroutineScope) },
+            files = if (hasFilesPage) FilesHeaderModel(selected = showsTypes && typeNavigation.showsFiles, onOpen = ::openFiles) else null,
         )
-    } ?: if (isOpeningPlaceholder && switchMotion?.memory?.hasTypes == true) TypesHeaderModel(selected = false, onOpen = {}, onNewType = {}) else null
+    } ?: if (isOpeningPlaceholder && switchMotion?.memory?.hasTypes == true) TypesHeaderModel(
+        selected = false, onOpen = {}, onNewType = {},
+        files = if (switchMotion.memory.hasFiles) FilesHeaderModel(selected = false, onOpen = {}) else null,
+    ) else null
     if (!isOpeningPlaceholder && switchMotion != null) {
         val indicator = shownSyncIndicator
         SideEffect {
             switchMotion.memory.hasTypes = types != null
+            switchMotion.memory.hasFiles = hasFilesPage
             switchMotion.memory.shareVisible = shareVisible
             switchMotion.memory.syncIndicator = indicator
         }
@@ -1413,6 +1435,7 @@ fun AppShell(
     val hasCustomFontTheme = fontThemeDialogs?.backend?.customTheme?.collectAsState()?.value != null
     val paletteUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val inviteCommands = remember(sharing, currentPageId, paletteState.isOpen) { sharing?.inviteCommands() }
+    val filePlatform = io.hiki.app.images.rememberImagePlatform()
     val paletteCommands = buildList {
         val pageId = currentPageId.takeIf { !showsTypes && pageTitle != null }
         if (pageId != null) {
@@ -1506,6 +1529,15 @@ fun AppShell(
             add(PaletteCommand("type.new", CommandScope.Type, "New", io.hiki.app.icons.MaterialSymbols.Add, keywords = listOf("add", "create", "database")) { types.createAndOpen(typeNavigation, coroutineScope) })
             add(PaletteCommand("type.all", CommandScope.Type, "Show all types", io.hiki.app.icons.ShareSymbols.Category, keywords = listOf("databases", "properties", "overview")) { typeNavigation.showOverview() })
         }
+        if (files != null && hasFilesPage) {
+            add(PaletteCommand("files.open", CommandScope.Files, "Open", io.hiki.app.icons.FileSymbols.FolderOpen, keywords = listOf("attachments", "uploads", "documents", "images", "storage")) { openFiles() })
+            if (files.listing?.mayUpload == true) {
+                add(PaletteCommand("files.upload", CommandScope.Files, "Upload", io.hiki.app.icons.FileSymbols.Upload, keywords = listOf("add", "attach", "import")) {
+                    openFiles()
+                    files.pickAndUpload(filePlatform, coroutineScope)
+                })
+            }
+        }
         add(PaletteCommand("trash.open", CommandScope.Trash, "Open", io.hiki.app.icons.MaterialSymbols.Delete, keywords = listOf("deleted", "restore", "bin")) { dialog = ShellDialog.Trash })
         if (syncDetails != null) {
             add(PaletteCommand("sync.details", CommandScope.Sync, "Show details", io.hiki.app.icons.MaterialSymbols.SyncAlt, keywords = listOf("offline", "server", "status")) { dialog = ShellDialog.SyncDetails })
@@ -1572,6 +1604,37 @@ fun AppShell(
     Box(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize().then(shortcutModifier)) {
             if (types != null) TypeMessages(types, snackbars)
+            if (files != null) {
+                val memberNames = io.hiki.app.images.LocalMemberNames.current
+                val selfUserId = remember(sharing) {
+                    (sharing as? io.hiki.app.sharing.HostedShellSharing)?.let { hosted -> hosted.accountBackend?.registry?.locate(hosted.accountKey)?.slot?.account?.userId }
+                }
+                val titles = remember(tree) { linkablePagesOf(tree).associate { it.id to it.title } }
+                val filesWorkspaceName = inbox?.currentWorkspaceName ?: "this workspace"
+                SideEffect {
+                    files.memberNames = memberNames
+                    files.selfUserId = selfUserId
+                    files.pageTitle = titles::get
+                    files.workspaceName = filesWorkspaceName
+                    files.openPage = { pageId -> actions.open(pageId.toSidebar()) }
+                    files.snackbars = snackbars
+                    files.openFilesPage = if (hasFilesPage) ({ query ->
+                        files.pageState.showOnly(query)
+                        openFiles()
+                    }) else null
+                }
+                // Going somewhere else closes a chip's or a row's details.
+                LaunchedEffect(location) { files.details = null }
+                // "Show in Files" of an Inbox item, maybe of another workspace that just opened.
+                val request = io.hiki.app.files.ShowInFiles.request
+                val openWorkspaceId = inbox?.currentWorkspaceId
+                LaunchedEffect(request, openWorkspaceId, hasFilesPage) {
+                    if (request != null && hasFilesPage && request.workspaceId == openWorkspaceId) {
+                        io.hiki.app.files.ShowInFiles.request = null
+                        files.openFilesPage?.invoke(request.name)
+                    }
+                }
+            }
             // A type chip's body on a page opens that type's screen (hiki/docs/ui-types.md "A page's type chips").
             val openType: ((io.hiki.core.model.TypeId) -> Unit)? = if (types != null) { typeId -> typeNavigation.showType(typeId) } else null
             // A row's "Edit type" and the formula popover's "Edit in type …": the type's screen at that property.
@@ -1593,6 +1656,7 @@ fun AppShell(
                 LocalHikiSnackbarPlacement provides snackbarPlacement,
                 io.hiki.app.presence.LocalPageCarets provides pageCarets,
                 LocalHikiSnackbars provides snackbars,
+                io.hiki.app.files.LocalFiles provides files,
                 io.hiki.app.databases.LocalBoardEditRights provides boardEditRights,
                 LocalStorageFullNotice provides storageFullNotice,
                 LocalOpenType provides openType,
@@ -1628,6 +1692,8 @@ fun AppShell(
                 io.hiki.app.reminders.ReminderArrivals()
                 // docs/ui-iterations.md §2, §6: Save, Restore, Edit message, Delete, Not available offline.
                 if (iterations != null) io.hiki.app.iterations.IterationDialogs(iterations)
+                // docs/ui-files.md: a file's details, preview and dialogs, for chips and Files alike.
+                if (files != null) io.hiki.app.files.FileOverlays(files)
                 // After the shell, so a full-screen overlay (the scoped view's "This link no longer works") covers it.
                 sidebarIdentity.Overlays()
             }
@@ -2118,6 +2184,15 @@ private fun WideShell(
                                     modifier = Modifier.semantics { contentDescription = io.hiki.app.inbox.inboxEntryDescription(unread) },
                                 )
                             }
+                            typesHeader?.files?.let { filesHeader ->
+                                io.hiki.app.sidebar.CollapsedRailItem(
+                                    title = "Files",
+                                    selected = filesHeader.selected && inbox?.isOpen != true,
+                                    icon = { Icon(io.hiki.app.icons.FileSymbols.FolderOpen, contentDescription = null) },
+                                    onClick = filesHeader.onOpen,
+                                    modifier = Modifier.testTag(io.hiki.app.files.FileTestTags.SIDEBAR_HEADER),
+                                )
+                            }
                         },
                     )
                 }
@@ -2449,6 +2524,12 @@ private fun CompactShell(
                         onNewType = {
                             header.onNewType()
                             closeRail()
+                        },
+                        files = header.files?.let { filesHeader ->
+                            FilesHeaderModel(filesHeader.selected) {
+                                filesHeader.onOpen()
+                                closeRail()
+                            }
                         },
                     )
                 },

@@ -29,6 +29,7 @@ internal fun TextFieldBuffer.showActiveMarkdown(
     linkTitle: (PageId) -> String?,
     dateView: ((DateLink) -> DateChipView)?,
     dateColors: DateChipColors,
+    fileLooks: FileChipLooks,
     mentionSelf: String?,
     shownRange: (raw: String, parsed: ParsedBlock) -> MarkdownRange = { raw, _ -> MarkdownRange(0, raw.length) },
     textStyle: (ParsedBlock) -> TextStyle,
@@ -49,6 +50,7 @@ internal fun TextFieldBuffer.showActiveMarkdown(
         hiddenSuffixStart = shownPart.end,
         linkTitle = linkTitle,
         dateView = dateView,
+        fileView = fileLooks::viewOf,
     ) { source -> inlineMath.sizeOf(source, style) }
     // From the last replacement back, so the earlier ones' offsets stay valid.
     for (replacement in shown.map.replacements.asReversed()) replace(replacement.start, replacement.end, shown.textFor(replacement))
@@ -65,6 +67,7 @@ internal fun TextFieldBuffer.showActiveMarkdown(
     shown.styleLinks(styles.linkColors) { spanStyle, start, end -> addStyle(spanStyle, start, end) }
     shown.styleMentions(styles.linkColors.link, mentionSelf) { spanStyle, start, end -> addStyle(spanStyle, start, end) }
     shown.styleDates(dateColors) { spanStyle, start, end -> addStyle(spanStyle, start, end) }
+    shown.styleFiles(fileLooks.colors) { spanStyle, start, end -> addStyle(spanStyle, start, end) }
     for (math in shown.maths) addStyle(inlineMath.placeholderStyle(math, style), math.output, math.output + MATH_PLACEHOLDER.length)
     if (currentMatch != null) {
         val (range, color) = currentMatch

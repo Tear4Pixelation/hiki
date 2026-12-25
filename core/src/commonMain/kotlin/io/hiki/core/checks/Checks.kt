@@ -24,6 +24,11 @@ object CheckNames {
     const val AGENT_KEYS: String = "agent-keys"
     const val QUIET_COMMENTS: String = "quiet-comments"
 
+    /** docs/files.md §5: files on no page; its subject is [fileSubject]. */
+    const val FILES_UNUSED: String = "files-unused"
+
+    fun fileSubject(workspaceId: String, fileId: String): String = "$workspaceId/$fileId"
+
     /** The Inbox source key of [check]'s item about [subjectId]. */
     fun sourceKey(check: String, subjectId: String): String = "check:$check:$subjectId"
 }
@@ -124,4 +129,7 @@ object CheckActions {
     const val SET_EXPIRY: String = "setExpiry"
     const val EXTEND: String = "extend"
     const val LET_EXPIRE: String = "letExpire"
+
+    /** [CheckNames.FILES_UNUSED] only: deletes the file, on the terms of the delete route. */
+    const val DELETE: String = "delete"
 }

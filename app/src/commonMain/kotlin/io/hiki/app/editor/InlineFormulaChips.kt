@@ -202,6 +202,8 @@ internal class ChippedText(
     val mentions: List<PlacedMention> = emptyList(),
     /** Date and reminder chips (docs/scheduler.md §2, DateChips.kt). */
     val dates: List<PlacedDate> = emptyList(),
+    /** File chips (docs/ui-files.md, FileChips.kt). */
+    val files: List<PlacedFile> = emptyList(),
 ) {
     /** The shown text of [replacement] (one of the map's): a chip's label, a formula's placeholder, a link, or nothing. */
     fun textFor(replacement: OffsetMap.Replacement): String {
@@ -211,6 +213,7 @@ internal class ChippedText(
         links.firstOrNull { it.output.first == outputStart }?.let { return it.text }
         mentions.firstOrNull { it.output.first == outputStart }?.let { return it.text }
         dates.firstOrNull { it.output.first == outputStart }?.let { return it.text }
+        files.firstOrNull { it.output.first == outputStart }?.let { return it.text }
         return if (maths.any { it.output == outputStart }) MATH_PLACEHOLDER else ""
     }
 
@@ -233,6 +236,8 @@ internal class ChippedText(
             linkTitle: ((io.hiki.core.model.PageId) -> String?)? = null,
             /** How a date chip looks to this viewer (docs/scheduler.md §2.6); null: dates stay their Markdown. */
             dateView: ((io.hiki.core.reminders.DateLink) -> io.hiki.app.reminders.DateChipView)? = null,
+            /** How a file chip looks (docs/ui-files.md); null: files stay their Markdown. */
+            fileView: ((io.hiki.core.markdown.FileLinkInfo) -> io.hiki.app.files.FileChipView)? = null,
             mathSize: ((String) -> MathSize?)? = null,
         ): ChippedText {
             val formulas = if (raw.contains("{=")) InlineFormulas.of(raw) else emptyList()
@@ -248,7 +253,10 @@ internal class ChippedText(
             val dates = if (dateView == null) emptyList() else io.hiki.core.reminders.DateLinks.spansIn(raw)
                 .filter { (span) -> span.raw.start >= hiddenPrefix && span.raw.end <= hiddenSuffixStart }
                 .map { (span, link) -> DateAt(link, dateView(link), span.raw.start, span.raw.end) }
-            if (formulas.isEmpty() && mathSpans.isEmpty() && links.isEmpty() && mentions.isEmpty() && dates.isEmpty() && hiddenPrefix == 0 && !hidesSuffix) return ChippedText(OffsetMap.identity(raw.length), emptyList())
+            val files = if (fileView == null) emptyList() else io.hiki.core.markdown.FileLinkSyntax.linksIn(raw)
+                .filter { it.raw.start >= hiddenPrefix && it.raw.end <= hiddenSuffixStart }
+                .map { link -> FileAt(link, fileView(link), link.raw.start, link.raw.end) }
+            if (formulas.isEmpty() && mathSpans.isEmpty() && links.isEmpty() && mentions.isEmpty() && dates.isEmpty() && files.isEmpty() && hiddenPrefix == 0 && !hidesSuffix) return ChippedText(OffsetMap.identity(raw.length), emptyList())
             val contents = formulas.map { ChipContent.of(it.source, values?.get(it.source)) }
             val replacements = buildList {
                 if (hiddenPrefix > 0) add(OffsetMap.Replacement(0, hiddenPrefix, 0))
@@ -257,6 +265,7 @@ internal class ChippedText(
                 links.forEach { link -> add(OffsetMap.Replacement(link.sourceStart, link.sourceEnd, link.text.length)) }
                 mentions.forEach { mention -> add(OffsetMap.Replacement(mention.sourceStart, mention.sourceEnd, mention.text.length)) }
                 dates.forEach { date -> add(OffsetMap.Replacement(date.sourceStart, date.sourceEnd, date.text.length)) }
+                files.forEach { file -> add(OffsetMap.Replacement(file.sourceStart, file.sourceEnd, file.text.length)) }
                 if (hidesSuffix) add(OffsetMap.Replacement(hiddenSuffixStart, raw.length, 0))
             }.sortedBy { it.start }
             return place(
@@ -265,6 +274,7 @@ internal class ChippedText(
                 links,
                 mentions,
                 dates,
+                files,
             )
         }
 
@@ -284,6 +294,11 @@ internal class ChippedText(
             val text: String = PlacedDate.textOf(view)
         }
 
+        /** A file chip to place: its file and stored name, how it looks, its range in the source of the map. */
+        private class FileAt(val link: io.hiki.core.markdown.FileLinkInfo, val view: io.hiki.app.files.FileChipView, val sourceStart: Int, val sourceEnd: Int) {
+            val text: String = PlacedFile.textOf(view)
+        }
+
         /** A link to place: the link (raw), what it shows, and its range in the source of the map. */
         private class LinkAt(val link: EditorLink, val shown: String, val broken: Boolean, val sourceStart: Int, val sourceEnd: Int) {
             val text: String = PlacedLink.textOf(shown)
@@ -299,6 +314,8 @@ internal class ChippedText(
             values: InlineFormulaValues?,
             linkTitle: ((io.hiki.core.model.PageId) -> String?)? = null,
             dateView: ((io.hiki.core.reminders.DateLink) -> io.hiki.app.reminders.DateChipView)? = null,
+            /** How a file chip looks (docs/ui-files.md); null: files stay their Markdown. */
+            fileView: ((io.hiki.core.markdown.FileLinkInfo) -> io.hiki.app.files.FileChipView)? = null,
             mathSize: ((String) -> MathSize?)? = null,
         ): ChippedText {
             val ranges = display.spans.filter { it.style == InlineStyle.Formula }.map { it.range }
@@ -314,7 +331,13 @@ internal class ChippedText(
                 val link = io.hiki.core.reminders.DateLinks.spansIn(markdown).singleOrNull()?.second ?: return@mapNotNull null
                 DateAt(link, dateView(link), span.range.start, span.range.end)
             }
-            if (ranges.isEmpty() && mathRanges.isEmpty() && links.isEmpty() && mentions.isEmpty() && dates.isEmpty()) return ChippedText(OffsetMap.identity(display.text.length), emptyList())
+            // A file chip too.
+            val files = if (fileView == null) emptyList() else io.hiki.core.markdown.FileLinkSyntax.linksIn(raw).let { rawLinks ->
+                // Paired by order: the display text is the raw text with only markers left out.
+                val spans = display.spans.filter { it.style == InlineStyle.File }
+                if (spans.size != rawLinks.size) emptyList() else rawLinks.zip(spans) { link, span -> FileAt(link, fileView(link), span.range.start, span.range.end) }
+            }
+            if (ranges.isEmpty() && mathRanges.isEmpty() && links.isEmpty() && mentions.isEmpty() && dates.isEmpty() && files.isEmpty()) return ChippedText(OffsetMap.identity(display.text.length), emptyList())
             val formulas = if (ranges.isEmpty()) emptyList() else InlineFormulas.of(raw)
             val chipRanges = if (formulas.size == ranges.size) ranges else emptyList()
             val chipFormulas = if (formulas.size == ranges.size) formulas else emptyList()
@@ -329,9 +352,10 @@ internal class ChippedText(
                     maths.map { math -> OffsetMap.Replacement(math.sourceStart, math.sourceStart + math.raw.length, MATH_PLACEHOLDER.length) } +
                     links.map { link -> OffsetMap.Replacement(link.sourceStart, link.sourceEnd, link.text.length) } +
                     mentions.map { mention -> OffsetMap.Replacement(mention.sourceStart, mention.sourceEnd, mention.text.length) } +
-                    dates.map { date -> OffsetMap.Replacement(date.sourceStart, date.sourceEnd, date.text.length) }
+                    dates.map { date -> OffsetMap.Replacement(date.sourceStart, date.sourceEnd, date.text.length) } +
+                    files.map { file -> OffsetMap.Replacement(file.sourceStart, file.sourceEnd, file.text.length) }
                 ).sortedBy { it.start }
-            return place(OffsetMap(display.text.length, replacements), chipFormulas, contents, sourceStarts = chipRanges.map { it.start }, maths, links, mentions, dates)
+            return place(OffsetMap(display.text.length, replacements), chipFormulas, contents, sourceStarts = chipRanges.map { it.start }, maths, links, mentions, dates, files)
         }
 
         /**
@@ -366,6 +390,7 @@ internal class ChippedText(
             links: List<LinkAt> = emptyList(),
             mentions: List<MentionAt> = emptyList(),
             dates: List<DateAt> = emptyList(),
+            files: List<FileAt> = emptyList(),
         ): ChippedText {
             val chips = formulas.mapIndexed { index, formula ->
                 val start = map.toOutput(sourceStarts[index])
@@ -383,7 +408,11 @@ internal class ChippedText(
                 val start = map.toOutput(date.sourceStart)
                 PlacedDate(date.link, date.view, start until start + date.text.length, date.sourceStart, date.sourceEnd)
             }
-            return ChippedText(map, chips, maths.map { math -> PlacedMath(math.raw, math.source, math.size, map.toOutput(math.sourceStart)) }, placedLinks, placedMentions, placedDates)
+            val placedFiles = files.map { file ->
+                val start = map.toOutput(file.sourceStart)
+                PlacedFile(file.link, file.view, start until start + file.text.length)
+            }
+            return ChippedText(map, chips, maths.map { math -> PlacedMath(math.raw, math.source, math.size, map.toOutput(math.sourceStart)) }, placedLinks, placedMentions, placedDates, placedFiles)
         }
     }
 

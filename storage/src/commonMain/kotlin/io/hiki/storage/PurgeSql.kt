@@ -57,6 +57,8 @@ internal object PurgeSql {
         "snapshot_page_iterations" to "staging: cleared after every staged feed",
         "local_files" to "derived: a downloaded or uploaded file no remaining block references is deleted with the removal " +
             "(purgeUnreferencedFiles); own uploads not yet confirmed (pending, failed) are own work: kept",
+        "known_files" to "derived: a file's name and size, deleted with the removal once no remaining block references the file " +
+            "(purgeUnreferencedFiles); kept for own uploads not yet confirmed",
         "local_file_variants" to "derived: deleted with their file, and any whose file no remaining block references",
         "sync_state" to "bookkeeping: cursor, workspace id, own role and rights",
         "device" to "bookkeeping: this device's id and sequence",
@@ -127,10 +129,10 @@ internal object PurgeSql {
     }
 
     /**
-     * Images (docs/images.md §5, A21): after rows left the device, every cached file (downloaded, or this device's
-     * confirmed upload) and variant that no remaining block names (`hiki:file/<id>`) goes too, so a revoked page's
-     * pictures don't stay. Own uploads the server hasn't confirmed (`pending`, `failed`) are the user's own work and
-     * stay, like the outbox.
+     * Files (docs/images.md §5, docs/files.md §8, A21): after rows left the device, every cached file (downloaded, or
+     * this device's confirmed upload), variant and known name that no remaining block names (`hiki:file/<id>`) goes too,
+     * so a revoked page's files don't stay. Own uploads the server hasn't confirmed (`pending`, `failed`), also those to
+     * Files that no page names, are the user's own work and stay, like the outbox.
      */
     suspend fun purgeUnreferencedFiles(executor: SqlExecutor) {
         val referenced = HashSet<String>()
@@ -140,10 +142,12 @@ internal object PurgeSql {
         val kept = listOf(SqlValue.Text(io.hiki.storage.files.ClientFileCache.PENDING), SqlValue.Text(io.hiki.storage.files.ClientFileCache.FAILED))
         val files = executor.query("SELECT id FROM local_files WHERE state NOT IN (?, ?)", kept) { it.text(0) }
         val variantsOnly = executor.query("SELECT DISTINCT file_id FROM local_file_variants WHERE file_id NOT IN (SELECT id FROM local_files)") { it.text(0) }
-        val gone = (files + variantsOnly).filter { it !in referenced }
+        val namesOnly = executor.query("SELECT id FROM known_files WHERE id NOT IN (SELECT id FROM local_files)") { it.text(0) }
+        val gone = (files + variantsOnly + namesOnly).filter { it !in referenced }
         if (gone.isEmpty()) return
         val goneList = listOf(SqlValue.Text(gone.joinToString(",", "[", "]") { "\"$it\"" }))
         executor.execute("DELETE FROM local_file_variants WHERE file_id IN (SELECT value FROM json_each(?))", goneList)
         executor.execute("DELETE FROM local_files WHERE id IN (SELECT value FROM json_each(?))", goneList)
+        executor.execute("DELETE FROM known_files WHERE id IN (SELECT value FROM json_each(?))", goneList)
     }
 }

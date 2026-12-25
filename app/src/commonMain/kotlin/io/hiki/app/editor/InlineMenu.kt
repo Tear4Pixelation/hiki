@@ -118,6 +118,9 @@ enum class AppSlashCommand(
     /** `/image`: a placeholder that takes a picked, pasted or dropped file (docs/images.md, approved mockup). */
     Image("Image", SlashCommandGroup.Insert, listOf("picture", "photo", "upload", "img")),
 
+    /** `/file`: a menu to attach a file of the workspace or upload one, as a chip in the text (docs/ui-files.md). */
+    File("File", SlashCommandGroup.Insert, listOf("attach", "attachment", "upload", "document", "pdf")),
+
     /**
      * `/callout` (user decision 2026-11-27): one entry that makes a Note; the five types below show only when the query
      * matches them (`/note`, `/tip`, `/warn` …). The caret goes into the new callout's body.
@@ -148,9 +151,15 @@ object AppSlashMenu {
         return ranked.sortedWith(compareBy({ bestByGroup.getValue(it.group) }, { it.group.ordinal }, { it.score }, { it.order })).map { it.entry }
     }
 
-    /** Images lead their group (user decision 2026-12-23: the most used on a phone); the others follow core's commands. */
-    private fun orderOf(command: AppSlashCommand): Int =
-        if (command == AppSlashCommand.Image) -1 else SlashCommand.entries.size + command.ordinal
+    /** Images lead their group (user decision 2026-12-23: the most used on a phone), then files; the others follow core's commands. */
+    private fun orderOf(command: AppSlashCommand): Int = when (command) {
+        AppSlashCommand.Image -> -2
+        AppSlashCommand.File -> -1
+        else -> SlashCommand.entries.size + command.ordinal
+    }
+
+    /** The text after `/file ` of [query], for the file menu's search; null when [query] isn't that. */
+    fun fileSearchIn(query: String): String? = query.takeIf { it.startsWith("file ", ignoreCase = true) }?.substring("file ".length)
 
     private data class RankedEntry(val entry: InlineMenuEntry, val group: SlashCommandGroup, val score: Int, val order: Int)
 

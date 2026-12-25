@@ -292,6 +292,8 @@ internal fun isAccessCommand(method: HttpMethod, path: String): Boolean {
     // Pushes (their own bucket) and icon uploads (the quota and the image rules) are not access commands.
     // File uploads (docs/images.md) have the quota and the image rules too.
     if (method == HttpMethod.Put && io.hiki.core.files.FileApi.ROUTE_SUFFIX.containsMatchIn(path)) return false
+    // The chips' names (docs/files.md §6) are a read, asked for with every page that shows one.
+    if (method == HttpMethod.Post && path.endsWith("/files/names")) return false
     return !path.endsWith("/operations") && !(method == HttpMethod.Put && path.endsWith("/icon"))
 }
 

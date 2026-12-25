@@ -154,6 +154,9 @@ sealed interface SyncSocketEvent {
 
     /** `{"me":{"inboxChanged":v}}` (notifications-api.md §8): the user's inbox changed; fetch its delta. */
     data class InboxChanged(val version: Long) : SyncSocketEvent
+
+    /** `{"files":…}` (docs/files.md §6): files of the workspace were renamed or deleted; ask again for the names shown. */
+    data class FilesChanged(val workspaceId: String) : SyncSocketEvent
 }
 
 /** The answer of [SyncSocketHub.openPage]. */
@@ -668,6 +671,7 @@ class SyncSocketHub(
         }
         message.me?.hiddenChanged?.let { version -> mutableEvents.emit(SyncSocketEvent.HiddenChanged(version)) }
         message.me?.inboxChanged?.let { version -> mutableEvents.emit(SyncSocketEvent.InboxChanged(version)) }
+        message.files?.let { mutableEvents.emit(SyncSocketEvent.FilesChanged(it.workspaceId)) }
         if (message.session == SocketSessionStatus.REVOKED) {
             mutableRevoked.value = true
             mutableEvents.emit(SyncSocketEvent.SessionRevoked)

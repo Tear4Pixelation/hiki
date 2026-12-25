@@ -45,6 +45,7 @@ import io.hiki.core.editing.SlashCommand
 import io.hiki.core.editing.SlashCommandGroup
 import io.hiki.core.editing.SlashMenu
 import io.hiki.core.editing.TextWithSelection
+import io.hiki.core.embeds.EmbedConfigCodec
 import io.hiki.core.embeds.InlineFormula
 import io.hiki.core.embeds.InlineFormulas
 import io.hiki.core.markdown.BlockKind
@@ -462,9 +463,10 @@ class PageEditorState internal constructor(
     }
 
     /** The slash commands matching [query] that this page offers. */
-    private fun slashEntries(query: String): List<InlineMenuEntry> = AppSlashMenu.entries(query).filter { entry ->
+    private fun slashEntries(query: String): List<InlineMenuEntry> = slashMatches(query).filter { entry ->
         when {
             entry !is InlineMenuEntry.AppCommand -> true
+            entry.command == AppSlashCommand.File -> takesFiles
             // Inside an embed (docs/embeds.md §5 A): images and databases show there as a pointer to the source
             // (v1), so they aren't inserted there; `/embed` is, through the host page's embeds (cycles refused).
             entry.command == AppSlashCommand.Image -> images != null && embedEdge == null
@@ -476,6 +478,10 @@ class PageEditorState internal constructor(
             else -> !entry.command.needsDatabases || (databases != null && embedEdge == null)
         }
     }
+
+    /** `/file text` goes on searching files: only File matches it. */
+    private fun slashMatches(query: String): List<InlineMenuEntry> =
+        if (takesFiles && AppSlashMenu.fileSearchIn(query) != null) listOf(InlineMenuEntry.AppCommand(AppSlashCommand.File)) else AppSlashMenu.entries(query)
 
     /**
      * The docked bar's + menu (docs/ui-formatting-bar.md "Insert"): the slash commands matching [query]; with nothing
@@ -659,7 +665,7 @@ class PageEditorState internal constructor(
             if (!blockFieldFocused && !selectionFieldFocused && !titleFocused) {
                 hasFocus = false
                 // The `{=` code field or the `/link-property` picker took focus: the typed trigger stays unwritten.
-                if (formulaEdit != null || linkPropertyAt != null || dateChipEdit != null) return@launch
+                if (formulaEdit != null || linkPropertyAt != null || dateChipEdit != null || filePicker != null) return@launch
                 syncFromField()
                 closeInlineMenu()
                 leaveTypingGroup()
@@ -2774,6 +2780,10 @@ class PageEditorState internal constructor(
             switchToPagePicker(blockId, start, caretOffset)
             return
         }
+        if (entry is InlineMenuEntry.AppCommand && entry.command == AppSlashCommand.File) {
+            startFilePicker(blockId, start, caretOffset)
+            return
+        }
         if (entry is InlineMenuEntry.AppCommand && entry.command == AppSlashCommand.LinkProperty) {
             startLinkProperty(blockId, start, caretOffset)
             return
@@ -4331,21 +4341,38 @@ class PageEditorState internal constructor(
      * "Refreshed on edit"), and [selection] moved along; used whenever the editor writes a block anyway.
      */
     private fun refreshLinkSnapshots(text: String, selection: FieldRange): Pair<String, FieldRange> {
-        if (!text.contains("hiki:page/")) return text to selection
-        val refreshed = io.hiki.core.markdown.PageLinkSyntax.refreshSnapshots(text, pageTitle)
+        val (withFiles, moved) = refreshFileSnapshots(text, selection)
+        if (!withFiles.contains("hiki:page/")) return withFiles to moved
+        val refreshed = io.hiki.core.markdown.PageLinkSyntax.refreshSnapshots(withFiles, pageTitle)
+        if (refreshed == withFiles) return withFiles to moved
+        return refreshed to shiftedBy(
+            io.hiki.core.markdown.PageLinkSyntax.linksIn(withFiles).map { it.raw },
+            io.hiki.core.markdown.PageLinkSyntax.linksIn(refreshed).map { it.raw },
+            moved,
+        )
+    }
+
+    /** The same for the names in file chips (docs/files.md §3). */
+    private fun refreshFileSnapshots(text: String, selection: FieldRange): Pair<String, FieldRange> {
+        val controller = files ?: return text to selection
+        val before = io.hiki.core.markdown.FileLinkSyntax.linksIn(text)
+        if (before.isEmpty()) return text to selection
+        val refreshed = io.hiki.core.markdown.FileLinkSyntax.refreshSnapshots(text, controller::currentNameOf)
         if (refreshed == text) return text to selection
-        // The caret is never inside a link: shift each end by the length changes of the links before it.
-        val before = io.hiki.core.markdown.PageLinkSyntax.linksIn(text)
-        val after = io.hiki.core.markdown.PageLinkSyntax.linksIn(refreshed)
+        return refreshed to shiftedBy(before.map { it.raw }, io.hiki.core.markdown.FileLinkSyntax.linksIn(refreshed).map { it.raw }, selection)
+    }
+
+    /** The caret is never inside a link: each end of [selection] moves by the length changes of the links before it. */
+    private fun shiftedBy(before: List<TextRange>, after: List<TextRange>, selection: FieldRange): FieldRange {
         fun moved(offset: Int): Int {
             var delta = 0
             for (index in before.indices) {
-                if (index >= after.size || before[index].raw.end > offset) break
-                delta += after[index].raw.length - before[index].raw.length
+                if (index >= after.size || before[index].end > offset) break
+                delta += after[index].length - before[index].length
             }
             return offset + delta
         }
-        return refreshed to FieldRange(moved(selection.start), moved(selection.end))
+        return FieldRange(moved(selection.start), moved(selection.end))
     }
 
     // endregion
@@ -4432,6 +4459,120 @@ class PageEditorState internal constructor(
         if (activeBlockId != at.blockId) activate(at.blockId, CaretPlacement.AtOffset(after))
         requestFieldFocus()
     }
+
+    // region File chips (docs/ui-files.md)
+
+    /** The workspace's files (io.hiki.app.data.HikiSession); null: chips show their stored names and nothing adds files. */
+    var files: io.hiki.app.files.FilesController? = null
+
+    /** Whether files can be put into this page: not into a type's description or a read-only page. */
+    val takesFiles: Boolean get() = files != null && !isTypeDescription && !readOnly
+
+    /** The `/file` menu: at [at], searching [query] first (what was typed after `/file `). */
+    data class FilePickerRequest(val at: Caret, val query: String)
+
+    /** The open `/file` menu, or null. */
+    var filePicker: FilePickerRequest? by mutableStateOf(null)
+        private set
+
+    private fun startFilePicker(blockId: BlockId, start: Int, caretOffset: Int) {
+        inlineMenu = null
+        val typed = blockField.text.substring(start.coerceAtMost(caretOffset), caretOffset).removePrefix("/")
+        blockField.edit {
+            replace(start, caretOffset, "")
+            selection = FieldRange(start)
+        }
+        syncFromField()
+        filePicker = FilePickerRequest(Caret(blockId, start), AppSlashMenu.fileSearchIn(typed).orEmpty())
+        files?.reload()
+    }
+
+    /** The menu closed: without a choice the text goes on where the caret was. */
+    fun closeFilePicker() {
+        if (filePicker == null) return
+        filePicker = null
+        restartDebounce()
+        requestFieldFocus()
+    }
+
+    /**
+     * Puts the chips [markdowns] into the text at the caret (the block or table cell being edited, replacing a selection),
+     * else at [fallback], else in a new paragraph at the end. A space follows, so typing goes on. One undo step.
+     */
+    fun insertFileChips(markdowns: List<String>, fallback: Caret? = null) {
+        if (readOnly || markdowns.isEmpty()) return
+        val chips = markdowns.joinToString(" ")
+        fun insertedIn(text: String, start: Int, end: Int): TextWithSelection {
+            val lead = if (start > 0 && !text[start - 1].isWhitespace() && text[start - 1] !in "([{“\"") " " else ""
+            val inserted = lead + chips + if (text.getOrNull(end)?.isWhitespace() == true) "" else " "
+            val after = start + inserted.length
+            return TextWithSelection(text.substring(0, start) + inserted + text.substring(end), after, after)
+        }
+        val active = activeBlockId
+        val holdsText = active != null && !BlockSyntax.of(blockField.text.toString()).kind.isFenced
+        if (holdsText || (active == null && editingCell != null)) {
+            editActiveText { input -> insertedIn(input.text, input.selectionStart, input.selectionEnd) }
+            requestFieldFocus()
+            return
+        }
+        val at = fallback?.takeIf { caret -> blocks.any { it.id == caret.blockId && holdsInlineText(it.text) } }
+        if (at != null) {
+            val text = currentText(at.blockId) ?: return
+            val offset = at.offset.coerceIn(0, text.length)
+            val written = insertedIn(text, offset, offset)
+            prepareCommand()
+            writeBlockText(at.blockId, written, caret)
+            activate(at.blockId, CaretPlacement.AtOffset(written.selectionStart))
+            return
+        }
+        insertFileParagraph(markdowns, slot = active?.let { indexOf(it) + 1 } ?: blocks.size)
+    }
+
+    /** The chips [markdowns] in a paragraph of their own before the block at [slot] (a drop between blocks). */
+    fun insertFileParagraph(markdowns: List<String>, slot: Int) {
+        if (readOnly || markdowns.isEmpty()) return
+        val caretBefore = caret
+        prepareCommand()
+        val insertAt = slot.coerceIn(0, blocks.size)
+        val block = Block(BlockId.generate(), pageId, FractionalIndex.at(blocks.map { it.position }, insertAt), markdowns.joinToString(" ") + " ")
+        val updated = blocks.toMutableList().also { it.add(insertAt, block) }
+        val after = Caret(block.id, block.text.length)
+        applyCompound(CompoundEdit(BlockEditResult(updated, after), listOf(CompoundEdits.changesBetween(blocks, updated))), caretBefore)
+        activate(block.id, CaretPlacement.AtOffset(after.offset))
+    }
+
+    private fun holdsInlineText(text: String): Boolean {
+        val kind = BlockSyntax.of(text).kind
+        return !kind.isFenced && kind != BlockKind.Divider && kind != BlockKind.Table && kind != BlockKind.Image && EmbedConfigCodec.parse(text) == null
+    }
+
+    /** The file chip that is exactly the field's selection, or null (Enter opens it, like a click). */
+    internal fun selectedFile(): io.hiki.core.markdown.FileLinkInfo? {
+        val selection = blockField.selection
+        if (activeBlockId == null || selection.collapsed) return null
+        return io.hiki.core.markdown.FileLinkSyntax.linksIn(blockField.text.toString()).firstOrNull { it.raw.start == selection.min && it.raw.end == selection.max }
+    }
+
+    /** A click on a file chip (or Enter with it selected): its details, under [anchor] in the window. */
+    internal fun openFileChip(blockId: BlockId, link: io.hiki.core.markdown.FileLinkInfo, anchor: androidx.compose.ui.unit.IntRect) {
+        closeInlineMenu()
+        if (blockId == activeBlockId) syncFromField()
+        files?.details = io.hiki.app.files.FileDetails(
+            link.fileId, link.name, pageId, anchor, io.hiki.app.files.FileChipKey(blockId.value, link.raw.start),
+            onRemove = if (readOnly) null else ({ removeFileChip(blockId, link.raw.start, link.fileId) }),
+        )
+    }
+
+    /** "Remove from this page": the chip leaves the text, with the space after it when one is left over. */
+    private fun removeFileChip(blockId: BlockId, start: Int, fileId: io.hiki.core.files.FileId) {
+        if (readOnly) return
+        val text = currentText(blockId) ?: return
+        val removed = withoutFileChip(text, start, fileId) ?: return
+        val caretBefore = if (blockId == activeBlockId) prepareMenuCommand(blockId) else caret
+        writeBlockText(blockId, TextWithSelection(removed, start, start), caretBefore)
+    }
+
+    // endregion
 
     // region Date and reminder chips (docs/scheduler.md §2.1)
 

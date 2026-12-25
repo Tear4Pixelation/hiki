@@ -378,6 +378,7 @@ CREATE TABLE check_findings(check_name TEXT NOT NULL, subject_id TEXT NOT NULL, 
 | C4 ★ | **Guests about to be removed** | guest accounts whose remove-after date is within **7 days** (guest-accounts.md ★Q6) | whoever invited them + Owners/Admins | **Extend** · **Remove now** · **Let it happen** |
 | C5 | **Agent keys** | keys expiring within 14 days, or agents unused 30 days (the Agents page's filters, made a notification) | the agent's owner | **Renew key** · **Revoke** |
 | C6 | **Stale unresolved comments** (optional, **off** by default) | open threads with no activity for **30 days** | a **weekly digest** to the thread's starter only: "3 open threads on 2 pages have been quiet for a month" | **Resolve** · open the thread |
+| C7 | **Unused files** (`files-unused`, [files.md](files.md) §5) | files and pictures on no page and in no saved version for **7 days** (fixed; no organization setting, not on the Checks page) | the person who uploaded it, if they still see it (nobody for agents and link holders) | **Delete** · **Keep** (90 days, for everyone) · **Show in Files** |
 | S1 ★ | **Backups** (server) | no successful backup in **2 days**, or the last one failed | the admin account: Overview badge + Checks results | Open Backups |
 | S2 | **Storage** (server) | data volume > **90 %** full, or an organization at ≥ 90 % of its quota | admin account (Overview badge) / Owners (Checks) | Open Storage |
 | S3 | **Scheduler health** (server) | jobs `failed`, or the runner more than 1 h behind | admin account | Open Scheduled jobs |

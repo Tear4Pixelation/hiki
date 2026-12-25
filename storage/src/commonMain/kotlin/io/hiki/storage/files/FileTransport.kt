@@ -1,11 +1,16 @@
 package io.hiki.storage.files
 
 import io.hiki.core.files.FileApi
+import io.hiki.core.files.FileEntry
 import io.hiki.core.files.FileErrors
 import io.hiki.core.files.FileId
 import io.hiki.core.files.FileIds
 import io.hiki.core.files.FileInfo
+import io.hiki.core.files.FileList
+import io.hiki.core.files.FileNamesAnswer
+import io.hiki.core.files.FileNamesRequest
 import io.hiki.core.files.PendingFile
+import io.hiki.core.files.RenameFile
 import io.hiki.core.model.PageId
 import io.hiki.core.operations.HikiJson
 import io.hiki.core.sync.SyncErrorBody
@@ -22,15 +27,18 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.KSerializer
 import kotlin.time.Duration.Companion.seconds
 
 /** What [FileTransport.download] got. */
@@ -42,19 +50,23 @@ sealed interface Download {
     data object Pending : Download
 
     data object NotFound : Download
+
+    /** Someone deleted the file: its bytes are gone everywhere. */
+    data object Deleted : Download
 }
 
-/** A refusal of an upload that retrying won't change ([FileErrors] codes). */
+/** A refusal that retrying won't change ([FileErrors] codes, or `notFound`, `readOnly`). */
 class FileRefusedException(val code: String) : Exception("The server refused the file: $code")
 
 /**
- * The file routes from a client (docs/images-api.md §6). Errors: [SyncTransportException.Network] (retry later),
+ * The file routes from a client (docs/images-api.md §6, docs/files.md §6). A null page: Files, where the rights to the
+ * file itself decide (never for link sessions). Errors: [SyncTransportException.Network] (retry later),
  * [SyncTransportException.QuotaExceeded] (full), [SyncTransportException.SessionEnded]/[SyncTransportException.Unauthorized],
  * [FileRefusedException] (refused for good).
  */
 interface FileTransport {
-    /** Uploads [bytes] as [id] (with its [nonce]) into page [pageId]. */
-    suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId, bytes: ByteArray): FileInfo
+    /** Uploads [bytes] as [id] (with its [nonce]) into page [pageId], called [name] (null: a picture without a name). */
+    suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId?, bytes: ByteArray, name: String? = null): FileInfo
 
     /** The uploading device's declaration, before the bytes. */
     suspend fun declarePending(id: FileId, pageId: PageId, pending: PendingFile)
@@ -63,10 +75,25 @@ interface FileTransport {
     suspend fun uploadVariant(id: FileId, width: Int, bytes: ByteArray): Boolean
 
     /** The bytes to show at [width] pixels (null: the original). */
-    suspend fun download(id: FileId, pageId: PageId, width: Int?): Download
+    suspend fun download(id: FileId, pageId: PageId?, width: Int?): Download
 
     /** The server's description (pending ones too), or null when the caller may not see it. */
-    suspend fun info(id: FileId, pageId: PageId): FileInfo?
+    suspend fun info(id: FileId, pageId: PageId?): FileInfo?
+
+    /** Every file the caller may see. */
+    suspend fun list(): FileList
+
+    /**
+     * The descriptions of those of [ids] (at most [FileNamesRequest.MAX_IDS]) that page [pageId] references.
+     * [SyncTransportException.Unauthorized] for a link session, which only has [info].
+     */
+    suspend fun names(pageId: PageId, ids: Collection<FileId>): List<FileInfo>
+
+    suspend fun rename(id: FileId, name: String): FileEntry
+
+    suspend fun keep(id: FileId): FileEntry
+
+    suspend fun delete(id: FileId)
 }
 
 /**
@@ -87,14 +114,15 @@ class HttpFileTransport(
 
     private suspend fun workspace(): String = workspaceIdOf() ?: throw SyncTransportException.Network("the workspace isn't known yet")
 
-    override suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId, bytes: ByteArray): FileInfo {
+    override suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId?, bytes: ByteArray, name: String?): FileInfo {
         val workspaceId = workspace()
         val token = bearerTokenOf(credentials)
         val response = exchange {
             httpClient.put(baseUrl + FileApi.filePath(workspaceId, id)) {
                 authenticate(token)
-                parameter(FileApi.PAGE_PARAMETER, pageId.value)
+                onPage(pageId)
                 header(FileApi.NONCE_HEADER, FileIds.nonceHex(nonce))
+                if (!name.isNullOrEmpty()) header(FileApi.NAME_HEADER, FileApi.encodeName(name))
                 contentType(ContentType.Application.OctetStream)
                 timeout { requestTimeoutMillis = UPLOAD_TIMEOUT.inWholeMilliseconds }
                 setBody(bytes)
@@ -134,13 +162,13 @@ class HttpFileTransport(
         return true
     }
 
-    override suspend fun download(id: FileId, pageId: PageId, width: Int?): Download {
+    override suspend fun download(id: FileId, pageId: PageId?, width: Int?): Download {
         val workspaceId = workspace()
         val token = bearerTokenOf(credentials)
         val response = exchange {
             httpClient.get(baseUrl + FileApi.filePath(workspaceId, id)) {
                 authenticate(token)
-                parameter(FileApi.PAGE_PARAMETER, pageId.value)
+                onPage(pageId)
                 if (width != null) parameter(FileApi.WIDTH_PARAMETER, width.toString())
                 timeout { requestTimeoutMillis = UPLOAD_TIMEOUT.inWholeMilliseconds }
             }
@@ -148,6 +176,7 @@ class HttpFileTransport(
         if (response.status == HttpStatusCode.NotFound) {
             return if (errorCode(response) == FileErrors.FILE_PENDING) Download.Pending else Download.NotFound
         }
+        if (response.status == HttpStatusCode.Gone) return Download.Deleted
         check(response, refusable = false)
         val bytes = try {
             response.readRawBytes()
@@ -159,18 +188,57 @@ class HttpFileTransport(
         return Download.Bytes(bytes, response.headers[FileApi.VARIANT_WIDTH_HEADER]?.toIntOrNull())
     }
 
-    override suspend fun info(id: FileId, pageId: PageId): FileInfo? {
+    override suspend fun info(id: FileId, pageId: PageId?): FileInfo? {
         val workspaceId = workspace()
         val token = bearerTokenOf(credentials)
         val response = exchange {
             httpClient.get(baseUrl + FileApi.infoPath(workspaceId, id)) {
                 authenticate(token)
-                parameter(FileApi.PAGE_PARAMETER, pageId.value)
+                onPage(pageId)
             }
         }
         if (response.status == HttpStatusCode.NotFound) return null
         check(response, refusable = false)
         return decodeInfo(response)
+    }
+
+    override suspend fun list(): FileList = answerOf(FileList.serializer(), request(HttpMethod.Get, FileApi.listPath(workspace())))
+
+    override suspend fun names(pageId: PageId, ids: Collection<FileId>): List<FileInfo> {
+        val body = HikiJson.client.encodeToString(FileNamesRequest.serializer(), FileNamesRequest(pageId.value, ids.map { it.value }))
+        return answerOf(FileNamesAnswer.serializer(), request(HttpMethod.Post, FileApi.namesPath(workspace()), body)).files
+    }
+
+    override suspend fun rename(id: FileId, name: String): FileEntry {
+        val body = HikiJson.client.encodeToString(RenameFile.serializer(), RenameFile(name))
+        return answerOf(FileEntry.serializer(), request(HttpMethod.Post, FileApi.renamePath(workspace(), id), body))
+    }
+
+    override suspend fun keep(id: FileId): FileEntry = answerOf(FileEntry.serializer(), request(HttpMethod.Post, FileApi.keepPath(workspace(), id)))
+
+    override suspend fun delete(id: FileId) {
+        request(HttpMethod.Delete, FileApi.filePath(workspace(), id))
+    }
+
+    /** A successful answer to [method] [path] with the JSON [body]. */
+    private suspend fun request(method: HttpMethod, path: String, body: String? = null): HttpResponse {
+        val token = bearerTokenOf(credentials)
+        val response = exchange {
+            httpClient.request(baseUrl + path) {
+                this.method = method
+                authenticate(token)
+                if (body != null) {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+            }
+        }
+        check(response, refusable = true)
+        return response
+    }
+
+    private fun HttpRequestBuilder.onPage(pageId: PageId?) {
+        if (pageId != null) parameter(FileApi.PAGE_PARAMETER, pageId.value)
     }
 
     private fun HttpRequestBuilder.authenticate(token: String?) {
@@ -188,7 +256,7 @@ class HttpFileTransport(
         throw SyncTransportException.Network(failure.message ?: "request failed", failure)
     }
 
-    /** Throws for anything but a success; [refusable]: 400/413/415/422 with a file code are [FileRefusedException]. */
+    /** Throws for anything but a success; [refusable]: other 4xx with a code are [FileRefusedException]. */
     private suspend fun check(response: HttpResponse, refusable: Boolean) {
         val status = response.status
         if (status.value in 200..299) return
@@ -211,12 +279,14 @@ class HttpFileTransport(
         null
     }
 
-    private suspend fun decodeInfo(response: HttpResponse): FileInfo = try {
-        HikiJson.client.decodeFromString(FileInfo.serializer(), response.bodyAsText())
+    private suspend fun decodeInfo(response: HttpResponse): FileInfo = answerOf(FileInfo.serializer(), response)
+
+    private suspend fun <Answer> answerOf(serializer: KSerializer<Answer>, response: HttpResponse): Answer = try {
+        HikiJson.client.decodeFromString(serializer, response.bodyAsText())
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (failure: Exception) {
-        throw SyncTransportException.Protocol("Undecodable file info", failure)
+        throw SyncTransportException.Protocol("Undecodable file answer", failure)
     }
 
     private companion object {

@@ -259,6 +259,12 @@ class SyncSockets internal constructor(
         connections.forEach { it.workspaceChanged(workspaceId) }
     }
 
+    /** A file of [workspaceId] was renamed or deleted: the sockets whose principal may see it get [DeviceGate.socketFilesChanged]. */
+    internal suspend fun filesChanged(workspaceId: String, facts: io.hiki.server.files.FileFacts) {
+        val connections = mutex.withLock { byConnection.values.flatten() }
+        connections.forEach { it.filesChanged(workspaceId, facts) }
+    }
+
     /**
      * §7a GR5: user [principalKey]'s hidden set changed (version [version]): each of their sockets gets
      * `{"me":{"hiddenChanged":<version>}}`, and a hidden workspace ([hiddenWorkspace]) stops nudging them (it isn't
@@ -492,6 +498,15 @@ internal class SocketConnection(
             visibility.role != null || visibility.levels.isNotEmpty()
         }
         if (listed) send(DeviceGate.socketWorkspaceChanged(workspaceId))
+    }
+
+    /** Tells this socket's principal that a file it may see ([facts], where it was) changed. */
+    suspend fun filesChanged(workspaceId: String, facts: io.hiki.server.files.FileFacts) {
+        val sees = state.withLock {
+            val channel = channels[workspaceId] ?: return@withLock false
+            io.hiki.core.files.FileAccess.maySee(channel.workspace.service.gateFor(principalKey).fileUse(facts))
+        }
+        if (sees) send(DeviceGate.socketFilesChanged(workspaceId))
     }
 
     /** True if this socket's user hid [workspaceId] (`user_hidden`, from memory). */

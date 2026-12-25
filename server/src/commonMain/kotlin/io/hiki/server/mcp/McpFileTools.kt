@@ -15,7 +15,9 @@ import io.hiki.core.operations.RejectionReason
 import io.hiki.core.ordering.FractionalIndex
 import io.hiki.server.Principal
 import io.hiki.server.crypto.sha256
+import io.hiki.server.files.FileHome
 import io.hiki.server.files.FileStore
+import io.hiki.server.files.PutOutcome
 import io.hiki.server.files.StoredFile
 import io.hiki.server.files.UPLOADER_GRACE_MILLIS
 import kotlinx.serialization.json.JsonObject
@@ -133,17 +135,19 @@ internal class McpFileTools(private val tools: McpTools) {
                 if (!limits.enterUploadSlot()) return@withPage McpResults.error("The server is busy with other uploads: wait 5 seconds, then try again (retry_after: 5).")
             }
             val store = FileStore(place.service, now)
+            val outcome: PutOutcome
             try {
-                store.put(fileId, nonce, bytes, info, agent.principalKey)
+                outcome = store.put(fileId, nonce, bytes, info, agent.principalKey, FileHome.Page(pageId))
             } finally {
                 limits?.releaseUploadSlot()
             }
+            if (outcome == PutOutcome.Deleted) return@withPage McpResults.error("Someone deleted this image. To add it again, upload it with another request_id.")
             val stored = store.file(fileId)?.takeIf { it.isReady } ?: return@withPage McpResults.error("The image couldn't be stored; try again.")
             if (!insert) return@withPage uploaded(pageId, stored, markdown, blockId = null, version = null, alreadyExisted = false)
             val positions = FractionalIndex.nBetween(blocks.getOrNull(anchorIndex)?.position, blocks.getOrNull(anchorIndex + 1)?.position, 1)
             val changes = listOf(Change.BlockCreate(blockId, pageId, positions.single(), markdown)) + placements
             when (val pushed = tools.push(agent, place, changes)) {
-                // The stored file is collected after 7 days if no page names it (docs/images.md §7).
+                // The stored file stays, on no page, until someone deletes it on Files (docs/files.md §5).
                 is McpTools.Pushed.Refused -> McpResults.error(pushed.message)
                 McpTools.Pushed.Applied -> {
                     val version = tools.handles.version(place.workspaceId, pageId, place.service.pageSequence(pageId))
@@ -163,7 +167,7 @@ internal class McpFileTools(private val tools: McpTools) {
             append(
                 when {
                     alreadyExisted -> "This request_id already added the image to the page; nothing new was uploaded.\n"
-                    blockId == null -> "Stored the image (not on the page yet): put the markdown below on a line of its own within 7 days, or it is removed.\n"
+                    blockId == null -> "Stored the image (not on the page yet): put the markdown below on a line of its own.\n"
                     else -> "Added the image to the page.\n"
                 },
             )
@@ -204,6 +208,7 @@ internal class McpFileTools(private val tools: McpTools) {
             val file = store.file(fileId)
             val ownRecentUpload = file != null && file.createdBy == agent.principalKey && now() - file.createdAt < UPLOADER_GRACE_MILLIS
             if (!ownRecentUpload && !store.pageReferences(pageId, fileId)) return@withPage notFound
+            if (file?.isDeleted == true) return@withPage McpResults.error("Image ${fileId.value} was deleted; its bytes are gone.")
             if (file == null || !file.isReady) {
                 val stalled = file != null && now() - file.createdAt > FileStates.STALLED_AFTER_MILLIS
                 return@withPage McpResults.error(
@@ -211,6 +216,7 @@ internal class McpFileTools(private val tools: McpTools) {
                 )
             }
             val format = ImageFormat.ofMimeType(file.mimeType)
+                ?: return@withPage McpResults.error("File ${fileId.value} isn't an image (${kilobytes(file.byteSize)} KB); read_image can't show it.")
             if (infoOnly) return@withPage McpResults.text("Image ${fileId.value}: ${describe(file)}; copies at widths: ${store.variantWidths(fileId).joinToString().ifEmpty { "none" }}.")
             val variant = if (format == ImageFormat.Svg) null else store.variantFor(fileId, width)
             val bytes = variant?.bytes ?: store.bytes(file) ?: return@withPage notFound

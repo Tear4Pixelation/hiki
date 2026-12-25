@@ -74,7 +74,7 @@ The message field is called **Message** ("What changed?").
 | Canvas fields of blocks (`At`, `Size`, `Z`, frames, connectors) | inside the block object | canvas.md C1 fields, as values. |
 | **Database blocks**: their config (views, query, sorts, columns, board options) | it is the block's text | Free. Saved views (D11) are workspace objects: their config at that time is copied in, for display only (§8.1). |
 | **Database rows** (other pages) | a frozen table per database block (§8.2) | Values only; row bodies only with the "…and its rows" scope (§8.5). |
-| **Images and files** | file ids | `iteration_files` keeps them from the collector (images.md §7) while any iteration names them. Bytes are not copied: the workspace's file blobs already are content-addressed. |
+| **Images and files** | file ids | `iteration_files` says which iterations name them: such a file doesn't count as unused (files.md §5). Deleting a file deletes it in saved versions too. Bytes are not copied: the workspace's file blobs already are content-addressed. |
 | **Embeds** | the block text (source page + first/last block) | **Not** the embedded content: an old iteration shows the embed's *current* content with the label "Live, not part of this iteration" (or "You can't see this" as today). Freezing it would leak content of a page the reader may not see (embeds.md §1 "no title snapshot"). |
 | Links and mentions | the block text | Resolved at view time, like the live page. |
 | **Subpages** | their ids and titles at that time (a list, not their content) | So the diff can say "Subpage *Setup* added". Content only with the subtree scope. |

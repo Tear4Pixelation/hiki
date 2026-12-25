@@ -1,5 +1,10 @@
 package io.hiki.server
 
+import io.hiki.core.access.WorkspaceRole
+import io.hiki.core.files.FileAccess
+import io.hiki.core.files.FileEntry
+import io.hiki.core.files.FileList
+import io.hiki.core.files.FileUse
 import io.hiki.core.model.Block
 import io.hiki.core.model.Page
 import io.hiki.core.model.PagePreviewOverride
@@ -38,6 +43,8 @@ import io.hiki.core.sync.SocketPage
 import io.hiki.core.sync.SocketServerMessage
 import io.hiki.core.sync.SocketSessionStatus
 import io.hiki.core.sync.wireName
+import io.hiki.server.files.FileFacts
+import io.hiki.server.files.isUnused
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
@@ -239,6 +246,77 @@ class DeviceGate private constructor(
     fun fileInfo(pageId: io.hiki.core.model.PageId, info: io.hiki.core.files.FileInfo): Outgoing? =
         if (admits(FeedScope.page(pageId))) Outgoing(HikiJson.server.encodeToString(io.hiki.core.files.FileInfo.serializer(), info).encodeToByteArray()) else null
 
+    /** This principal's standing to a file (docs/files.md §4), from its own visibility: hidden pages count as "not every". */
+    internal fun fileUse(facts: FileFacts): FileUse {
+        val levels = facts.pages.map { visibility.levels[it.scope] }
+        return FileUse(
+            onPages = levels.isNotEmpty(),
+            viewOnSomePage = levels.any { it != null },
+            editOnEveryPage = levels.all { it != null && it >= ScopeLevel.Edit },
+            fullOnEveryPage = levels.all { it != null && it >= ScopeLevel.Full },
+            viewOnHome = if (facts.file.onFiles) visibility.role != null else facts.home?.let { admits(it.scope) } == true,
+            isUploader = facts.file.createdBy == principalKey && seesAnything,
+            workspaceFull = visibility.role == WorkspaceRole.Admin,
+        )
+    }
+
+    /** False for a principal that lost the workspace: it has no role there and no page. */
+    private val seesAnything: Boolean get() = visibility.role != null || visibility.levels.isNotEmpty()
+
+    /** True if this principal may upload on Files: a workspace role of Editor or higher. */
+    internal val mayUploadOnFiles: Boolean get() = visibility.role == WorkspaceRole.Admin || visibility.role == WorkspaceRole.Editor
+
+    /** A file's bytes by the rights of docs/files.md §4, without a page; null when this principal may not see it. */
+    internal fun fileBytes(facts: FileFacts, bytes: ByteArray): Outgoing? = if (FileAccess.maySee(fileUse(facts))) Outgoing(bytes) else null
+
+    /** A file's [io.hiki.core.files.FileInfo] on the terms of [fileBytes] without a page. */
+    internal fun fileInfo(facts: FileFacts, info: io.hiki.core.files.FileInfo): Outgoing? =
+        if (FileAccess.maySee(fileUse(facts))) Outgoing(HikiJson.server.encodeToString(io.hiki.core.files.FileInfo.serializer(), info).encodeToByteArray()) else null
+
+    /** The chips' names on page [pageId] ([io.hiki.core.files.FileNamesAnswer]), on the terms of [fileInfo] for that page. */
+    fun fileNames(pageId: io.hiki.core.model.PageId, answer: io.hiki.core.files.FileNamesAnswer): Outgoing? =
+        if (admits(FeedScope.page(pageId))) Outgoing(HikiJson.server.encodeToString(io.hiki.core.files.FileNamesAnswer.serializer(), answer).encodeToByteArray()) else null
+
+    /** One file as this principal may see it, or null when it may not. */
+    internal fun fileEntry(facts: FileFacts, now: Long): Outgoing? =
+        entryOf(facts, now)?.let { Outgoing(HikiJson.server.encodeToString(FileEntry.serializer(), it).encodeToByteArray()) }
+
+    /** `GET files`: those of [files] this principal may see, in their order; the rest leave no trace. */
+    internal fun fileList(files: List<FileFacts>, now: Long): Outgoing {
+        val list = FileList(files.mapNotNull { entryOf(it, now) }, mayUpload = mayUploadOnFiles)
+        return Outgoing(HikiJson.server.encodeToString(FileList.serializer(), list).encodeToByteArray())
+    }
+
+    /**
+     * [facts] with only what this principal may know: the pages it can open, never which others there are, only that
+     * there are some ([FileEntry.onOtherPages], the reason a right is missing).
+     */
+    private fun entryOf(facts: FileFacts, now: Long): FileEntry? {
+        val use = fileUse(facts)
+        if (!FileAccess.maySee(use)) return null
+        val file = facts.file
+        val shown = facts.pages.filter { !it.trashed && it.scope.kind == io.hiki.core.sync.FeedScopeKind.Page && admits(it.scope) }
+        val mayDelete = FileAccess.mayDelete(use)
+        val unusedSince = if (use.onPages) null else file.unusedSince(now)
+        return FileEntry(
+            id = file.id.value,
+            name = file.listedName,
+            byteSize = file.byteSize,
+            mimeType = file.servedType,
+            uploaderUserId = file.uploaderUserId,
+            uploadedAt = file.createdAt,
+            pageIds = shown.map { it.id.value },
+            onOtherPages = shown.size < facts.pages.size,
+            inSavedVersion = facts.inSavedVersion && !use.onPages,
+            homePageId = facts.home?.takeIf { !it.trashed && it.scope.kind == io.hiki.core.sync.FeedScopeKind.Page && admits(it.scope) }?.id?.value,
+            onFilesHome = file.onFiles,
+            unusedSince = unusedSince,
+            warn = mayDelete && facts.isUnused(now),
+            mayRename = FileAccess.mayRename(use),
+            mayDelete = mayDelete,
+        )
+    }
+
     /**
      * An iteration answer of page [pageId] (docs/iterations.md §13: the list, a snapshot, a diff), or null when this
      * principal can't view the page at this gate's snapshot. The caller ([io.hiki.server.iterations.IterationReads])
@@ -283,6 +361,13 @@ class DeviceGate private constructor(
         /** A followed workspace's metadata (its icon) changed: refetch it. Sent only to members. */
         fun socketWorkspaceChanged(workspaceId: String): Outgoing =
             socketMessage(SocketServerMessage(workspace = io.hiki.core.sync.SocketWorkspace(workspaceId)))
+
+        /**
+         * docs/files.md §6: a file was renamed or deleted; `{"files":{"workspaceId"}}`, no ids. Sent only to sockets whose
+         * principal may see that file ([fileUse]), so nobody hears of files they can't see.
+         */
+        fun socketFilesChanged(workspaceId: String): Outgoing =
+            socketMessage(SocketServerMessage(files = io.hiki.core.sync.SocketFiles(workspaceId)))
 
         /**
          * The socket owner's own hidden set changed on another device (§7a GR5): `{"me":{"hiddenChanged":<version>}}`.
@@ -349,6 +434,8 @@ class DeviceGate private constructor(
         fun inboxChanged(version: Long): Outgoing = inboxBody(InboxChanged.serializer(), InboxChanged(version))
 
         private fun inboxAdmits(item: InboxWireItem, gates: Map<String, DeviceGate>): Boolean {
+            // An item about a file has no page: its workspace's gate must have been asked about it (docs/files.md §5).
+            if (item.kind == io.hiki.core.notifications.NotificationKind.FileCheck.name) return gates[item.workspaceId]?.seesAnything == true
             val pageId = item.pageId ?: return true
             val workspaceId = item.workspaceId ?: return false
             return gates[workspaceId]?.admits(FeedScope.page(io.hiki.core.model.PageId(pageId))) == true

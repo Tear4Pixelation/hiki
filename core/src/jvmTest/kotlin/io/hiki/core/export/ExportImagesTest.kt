@@ -47,6 +47,21 @@ class ExportImagesTest {
         assertContains(markdown, "![Elsewhere](https://example.com/a.png)")
     }
 
+    /** docs/files.md §9: a chip is its name as plain text in every format, and the file isn't included. */
+    @Test
+    fun aFileChipExportsAsItsName() {
+        val chip = io.hiki.core.markdown.FileLinkSyntax.write(present, "Hike [2].gpx")
+        val withChip = ExportPage(id = pageId, title = "Trip", blocks = listOf(ExportBlock.Text("Take $chip along"), ExportBlock.Text("- $chip"), ExportBlock.Text("`$chip`")))
+        assertEquals(emptySet(), PageExport.imageSources(withChip))
+        val markdown = PageExport.export(ExportInput(withChip), ExportFormat.Markdown)
+        assertEquals("Trip.md", markdown.name)
+        val lines = markdown.bytes.decodeToString().lines().filter { it.isNotEmpty() }
+        assertTrue("Take Hike \\[2\\].gpx along" in lines, "$lines")
+        val html = PageExport.export(ExportInput(withChip), ExportFormat.Html).bytes.decodeToString()
+        assertContains(html, "Take Hike [2].gpx along")
+        assertFalse(html.substringBefore("<code").contains("hiki:file"), "no hiki: address in the text")
+    }
+
     @Test
     fun markdownWithoutResolvedImagesStaysOneFile() {
         val file = PageExport.export(ExportInput(page), ExportFormat.Markdown)

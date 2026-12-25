@@ -72,12 +72,13 @@ object AndroidImagePicker {
         pending = null
     }
 
-    internal suspend fun pick(): Uri? {
+    /** The picked document of [mimeType] (a filter: all images unless said otherwise), or null when cancelled. */
+    internal suspend fun pick(mimeType: String = "image/*"): Uri? {
         val launcher = launch ?: return null
         pending?.complete(null)
         val result = CompletableDeferred<Uri?>()
         pending = result
-        withContext(Dispatchers.Main) { launcher("image/*") }
+        withContext(Dispatchers.Main) { launcher(mimeType) }
         return result.await()
     }
 }

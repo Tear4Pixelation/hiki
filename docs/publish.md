@@ -415,7 +415,7 @@ and workspace level, like `allowPublicLinks`. The §8 changes to accounts.md are
   `accounts.db` snapshot's `published_files` names, read from the snapshot itself, so the backup agrees with its
   versions (manifest entries `published/<xx>/<sha-256>`, kind `published`, format version 2; an uploaded entry must
   hash to its name). All blobs are backed up, not only the images: generated HTML could be regenerated, but a copied
-  image can't once it left its workspace (a deleted page's file collected), and byte-exact files need no work after a
+  image can't once it left its workspace (a file someone deleted), and byte-exact files need no work after a
   restore. A whole-server restore puts the backup's blobs back and removes the ones the restored `accounts.db` no
   longer names (they are in the safety backup); a one-workspace restore leaves them alone (versions live in
   `accounts.db`). Quota usage is computed from `published_files`, so it follows the restored rows; the quota's

@@ -103,6 +103,17 @@ private object DesktopImagePlatform : ImagePlatform {
         return withContext(Dispatchers.IO) { files.mapNotNull(::readFile) }
     }
 
+    override suspend fun pickFiles(multiple: Boolean): List<ImageFile> {
+        val files = withContext(Dispatchers.Main) {
+            val dialog = FileDialog(null as Frame?, if (multiple) "Choose files" else "Choose a file", FileDialog.LOAD).apply { isMultipleMode = multiple }
+            dialog.isVisible = true
+            val chosen = dialog.files.toList()
+            dialog.dispose()
+            chosen
+        }
+        return withContext(Dispatchers.IO) { files.mapNotNull(::readFile) }
+    }
+
     override fun clipboardImages(): List<ImageFile>? = try {
         filesOf(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
     } catch (failure: IllegalStateException) {
@@ -136,7 +147,8 @@ private class PictureTransferable(private val picture: BufferedImage) : Transfer
 }
 
 private fun readFile(file: File): ImageFile? = try {
-    ImageFile(file.name, file.readBytes())
+    val size = file.length()
+    if (size > ImageFile.MAX_READ_BYTES) ImageFile(file.name, ByteArray(0), size) else ImageFile(file.name, file.readBytes())
 } catch (failure: IOException) {
     println("Hiki: could not read ${file.path}: $failure")
     null

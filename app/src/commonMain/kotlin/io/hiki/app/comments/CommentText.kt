@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -17,6 +18,16 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.roundToIntRect
+import io.hiki.app.files.FileDetails
+import io.hiki.app.files.LocalFiles
+import io.hiki.core.files.FileNames
+import io.hiki.core.markdown.FileLinkInfo
+import io.hiki.core.markdown.FileLinkSyntax
 
 /*
  * A comment's Markdown as shown (hiki/docs/comments.md §3): bold, italic, inline code, links and @mentions. Mentions
@@ -43,11 +54,13 @@ internal fun commentAnnotated(
     colors: CommentTextColors,
     mentionNames: Map<String, String> = emptyMap(),
     links: CommentLinkPages = CommentLinkPages.NONE,
+    files: CommentFiles = CommentFiles.NONE,
 ): AnnotatedString = buildAnnotatedString {
     val mentions = MentionSyntax.mentionsIn(markdown)
     val pageLinks = CommentPageLinkSyntax.linksIn(markdown, links::titleOf)
-    // Both are atomic and never overlap (a mention's label can't hold a link): one pass in text order.
-    val atoms = (mentions.map { it.raw.start to it } + pageLinks.map { it.raw.start to it }).sortedBy { it.first }.map { it.second }
+    val fileLinks = FileLinkSyntax.linksIn(markdown)
+    // All are atomic and never overlap (a mention's label can't hold a link): one pass in text order.
+    val atoms = (mentions.map { it.raw.start to it } + pageLinks.map { it.raw.start to it } + fileLinks.map { it.raw.start to it }).sortedBy { it.first }.map { it.second }
     var index = 0
     fun plainRun(until: Int) {
         appendInline(markdown.substring(index, until), colors)
@@ -77,9 +90,26 @@ internal fun commentAnnotated(
                 }
                 index = atom.raw.end
             }
+            // A file shows as its name, a click opens its details (docs/ui-files.md "Elsewhere").
+            is FileLinkInfo -> {
+                if (atom.raw.start < index) continue
+                plainRun(atom.raw.start)
+                val open = files.open
+                if (open != null) pushLink(LinkAnnotation.Clickable("file:${atom.fileId.value}", TextLinkStyles(SpanStyle(color = colors.primary))) { open(atom) })
+                append(files.nameOf(atom))
+                if (open != null) pop()
+                index = atom.raw.end
+            }
         }
     }
     plainRun(markdown.length)
+}
+
+/** How the files a comment names show: their current names, and what a click does (null: nothing). */
+internal class CommentFiles(val nameOf: (FileLinkInfo) -> String, val open: ((FileLinkInfo) -> Unit)?) {
+    companion object {
+        val NONE = CommentFiles({ it.name.ifBlank { FileNames.FALLBACK } }, null)
+    }
 }
 
 // No lookbehind: the web targets' regex engines differ there.
@@ -117,14 +147,29 @@ internal fun CommentBody(
     links: CommentLinkPages = CommentLinkPages.NONE,
 ) {
     val colors = commentTextColors()
-    val annotated = remember(markdown, me, colors, mentionNames, links) { commentAnnotated(markdown, me, colors, mentionNames, links) }
+    val controller = LocalFiles.current
+    val bounds = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // The names as they are now: a rename shows here too.
+    val fileNames = FileLinkSyntax.linksIn(markdown).associate { link -> link.fileId to (controller?.nameOf(link.fileId, link.name) ?: CommentFiles.NONE.nameOf(link)) }
+    val annotated = remember(markdown, me, colors, mentionNames, links, controller, fileNames) {
+        val files = CommentFiles(
+            nameOf = { fileNames[it.fileId] ?: it.name },
+            open = controller?.let { filesController ->
+                { link ->
+                    val box = bounds[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                    filesController.details = FileDetails(link.fileId, link.name, pageId = null, box?.roundToIntRect() ?: IntRect.Zero)
+                }
+            },
+        )
+        commentAnnotated(markdown, me, colors, mentionNames, links, files)
+    }
     Text(
         annotated,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = if (fileNames.isEmpty()) modifier else modifier.onGloballyPositioned { bounds[0] = it },
     )
 }
 
@@ -142,7 +187,8 @@ internal fun mentionOutputTransformation(colors: CommentTextColors, me: String?,
         Triple(link.raw, link.shown, SpanStyle(color = if (link.visible) colors.primary else colors.muted))
     }
     // From the last back, so the earlier ranges stay valid.
-    for ((range, shown, style) in (mentions + pageLinks).sortedByDescending { it.first.start }) {
+    val fileLinks = FileLinkSyntax.linksIn(raw).map { link -> Triple(TextRange(link.raw.start, link.raw.end), CommentFiles.NONE.nameOf(link), SpanStyle(color = colors.primary)) }
+    for ((range, shown, style) in (mentions + pageLinks + fileLinks).sortedByDescending { it.first.start }) {
         replace(range.start, range.end, shown)
         addStyle(style, range.start, range.start + shown.length)
     }

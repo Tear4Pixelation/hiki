@@ -37,6 +37,8 @@ class FindContext(
     val mentionLabel: (userId: UserId, storedLabel: String) -> String = { _, storedLabel -> storedLabel },
     /** A date chip's shown label for its target; by default its stored label. */
     val dateLabel: (target: String, storedLabel: String) -> String = { _, storedLabel -> storedLabel },
+    /** The name a file chip shows (docs/files.md §3): the file's current name, else the stored one. */
+    val fileLabel: (fileId: io.hiki.core.files.FileId, storedLabel: String) -> String = { _, storedLabel -> storedLabel },
     /** The web links and bare URLs of a display text outside [excluded] ranges (the app passes `EditorLinks`). */
     val webLinks: (displayText: String, excluded: List<TextRange>) -> List<FindWebLink> = { _, _ -> emptyList() },
     /** The blocks an embed block shows, or null when they aren't loaded (or the source can't be viewed). */
@@ -175,7 +177,7 @@ object FindUnits {
         for (span in parsed.spans) {
             val range = TextRange(display.rawToDisplay(span.raw.start), display.rawToDisplay(span.raw.end))
             when (span.style) {
-                InlineStyle.Math, InlineStyle.Formula, InlineStyle.Mention, InlineStyle.Date, InlineStyle.PageLink -> {
+                InlineStyle.Math, InlineStyle.Formula, InlineStyle.Mention, InlineStyle.Date, InlineStyle.File, InlineStyle.PageLink -> {
                     regions.add(Region(range, span, null))
                     excluded.add(range)
                 }
@@ -234,6 +236,7 @@ object FindUnits {
                     val label = when (span.style) {
                         InlineStyle.Formula -> context.formulaLabel(stored)
                         InlineStyle.Mention -> span.mentionTarget?.let { context.mentionLabel(it, unescape(stored)) } ?: unescape(stored)
+                        InlineStyle.File -> span.fileTarget?.let { context.fileLabel(it, unescape(stored)) } ?: unescape(stored)
                         else -> span.dateTarget?.let { context.dateLabel(it, unescape(stored)) } ?: unescape(stored)
                     }
                     val rawRangeStart = rawBase + span.raw.start

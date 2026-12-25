@@ -40,6 +40,7 @@ class WorkspaceSwitchMotion {
      */
     class ShellMemory {
         var hasTypes: Boolean = false
+        var hasFiles: Boolean = false
         var shareVisible: Boolean = false
         var syncIndicator: SyncIndicator? = null
         var commentsCount: Int? = null

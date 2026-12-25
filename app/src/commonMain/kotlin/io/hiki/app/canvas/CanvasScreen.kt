@@ -228,7 +228,12 @@ private fun CanvasContent(
     val surfaces = remember(scheme) { CanvasSurfaces(scheme) }
     val markdown = rememberMarkdownStyles()
     val typography = MaterialTheme.typography
-    val textStyles = remember(markdown, typography, scheme) {
+    // File chips on the cards (docs/ui-files.md): their looks, and what they say now (a card is measured again with it).
+    val fileTexts = host.editor.blocks.map { it.text }.filter { "hiki:file/" in it }
+    val fileLooks = io.hiki.app.editor.rememberFileChipLooks(fileTexts.joinToString("\n"))
+    val canvasFiles = host.editor.files
+    if (canvasFiles != null) io.hiki.app.editor.ShowsFileChips(canvasFiles, host.editor.pageId) { host.editor.blocks.map { it.text } }
+    val textStyles = remember(markdown, typography, scheme, fileLooks) {
         CanvasTextStyles(
             markdown = markdown,
             textColor = scheme.onSurface,
@@ -236,6 +241,7 @@ private fun CanvasContent(
             frameHeadingTitle = typography.headlineSmall,
             pageCardTitle = typography.titleMedium,
             label = typography.labelLarge.copy(color = scheme.onSurfaceVariant),
+            fileLooks = fileLooks,
         )
     }
     val measurer = rememberTextMeasurer(cacheSize = 0)
@@ -345,7 +351,7 @@ private fun CanvasContent(
     }
     // Text for the visible cards, measured over the next frames (greek bars until then).
     val dark = surfaces.dark
-    LaunchedEffect(visibleItems, currentLod, state.blocks, dark, state.editingItemId) {
+    LaunchedEffect(visibleItems, currentLod, state.blocks, dark, state.editingItemId, io.hiki.app.editor.fileChipTexts(fileTexts, fileLooks)) {
         if (currentLod == CanvasLod.Overview) return@LaunchedEffect
         for (item in visibleItems) {
             if (item.type == CanvasItemType.Frame || item.type == CanvasItemType.Image || item.type == CanvasItemType.Connector) continue
@@ -353,7 +359,7 @@ private fun CanvasContent(
             val color = surfaces.cardText(item.color)
             val texts = item.blocks.map { it.text }
             cache.request(item.id) {
-                cache.keyFor(texts, widthPx, color, dark, 0) to { measureCard(item, widthPx, measurer, textStyles, density, color, host.pageTitle) }
+                cache.keyFor(texts + io.hiki.app.editor.fileChipTexts(texts, fileLooks), widthPx, color, dark, 0) to { measureCard(item, widthPx, measurer, textStyles, density, color, host.pageTitle) }
             }
         }
     }
@@ -408,7 +414,7 @@ private fun CanvasContent(
         val blocks = text.layouts.filter { it.display != null && it.blockIndex in item.blocks.indices }
         val placed = blocks.firstOrNull { localY < it.top + it.layout.size.height } ?: blocks.lastOrNull() ?: return null
         val offset = placed.layout.getOffsetForPosition(androidx.compose.ui.geometry.Offset(localX - placed.left, localY - placed.top))
-        return item.blocks[placed.blockIndex].id to placed.display!!.displayToRaw(offset)
+        return item.blocks[placed.blockIndex].id to (placed.rawOffsetOf(offset) ?: 0)
     }
 
     fun beginEditing(item: CanvasItem, atEnd: Boolean = true, at: Pair<BlockId, Int>? = null) {

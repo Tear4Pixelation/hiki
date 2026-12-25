@@ -60,7 +60,7 @@ object PageOutline {
                 BlockKind.Heading3 -> 3
                 else -> continue
             }
-            val shown = DisplayProjection.project(parsed, pageTitle).text.replace('\n', ' ').trim()
+            val shown = io.hiki.app.editor.withFileNames(DisplayProjection.project(parsed, pageTitle).text).replace('\n', ' ').trim()
             if (shown.isEmpty()) continue
             val folded = structure.getOrNull(index).orEmpty()
                 .filter { container -> container.isCallout && container.start != index && isCollapsed(container) }

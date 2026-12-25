@@ -182,6 +182,8 @@ class SyncSocketHubTest {
             val socket = socket(0)
             socket.fromServer.send("""{"me":{"hiddenChanged":7}}""")
             assertEquals(SyncSocketEvent.HiddenChanged(7), events.receive())
+            socket.fromServer.send("""{"files":{"workspaceId":"workspace-a"}}""")
+            assertEquals(SyncSocketEvent.FilesChanged("workspace-a"), events.receive())
             nudges.cancel()
         }
     }

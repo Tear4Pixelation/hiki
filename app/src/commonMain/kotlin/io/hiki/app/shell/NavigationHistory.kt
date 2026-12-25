@@ -7,13 +7,15 @@ import io.hiki.app.sidebar.PageId
 import io.hiki.app.types.ContentDestination
 import io.hiki.core.model.TypeId
 
-/** One place of the content area that back and forward return to: a page, the Types overview or a type's screen. */
+/** One place of the content area that back and forward return to: a page, the Types overview, a type's screen or Files. */
 sealed interface NavigationEntry {
     data class Page(val pageId: PageId) : NavigationEntry
 
     data object TypesOverview : NavigationEntry
 
     data class Type(val typeId: TypeId) : NavigationEntry
+
+    data object Files : NavigationEntry
 
     /**
      * A page's Iterations place (docs/ui-iterations.md §4 "Ways out"): an old iteration or comparison on screen, or the
@@ -26,6 +28,7 @@ sealed interface NavigationEntry {
         fun of(destination: ContentDestination, pageId: PageId?): NavigationEntry? = when (destination) {
             ContentDestination.Page -> pageId?.let(::Page)
             ContentDestination.TypesOverview -> TypesOverview
+            ContentDestination.Files -> Files
             is ContentDestination.Type -> Type(destination.typeId)
         }
     }

@@ -17,7 +17,7 @@ internal object ServerSchema {
      * Bumped with every change below; stored in `meta` (not `PRAGMA user_version`, which SQLiter manages itself on
      * native). A newer database is refused.
      */
-    const val VERSION: Int = 27
+    const val VERSION: Int = 28
 
     /**
      * Forward-only migrations of an existing database: key `v` migrates from version `v` to `v + 1`, in one
@@ -52,7 +52,10 @@ internal object ServerSchema {
      * 25): the routing table `text_moves` ([TextMoveSchema]); only adds. Version 26 (docs/canvas.md §2, OPS_VERSION 26):
      * `pages.layout` and `blocks.canvas` ([SharedSchema.canvasC1]); only adds columns. Version 27 (docs/iterations.md
      * §15, OPS_VERSION 27): `page_iterations` ([SharedSchema.iterationsI1]), `iteration_objects` and `iteration_files`
-     * ([io.hiki.server.iterations.IterationSchema]); only adds tables.
+     * ([io.hiki.server.iterations.IterationSchema]); only adds tables. Version 28 (docs/files.md §4, §5, no OPS bump):
+     * `files.name`, `home_page_id`, `on_files`, `kept_until`, `deleted_at` and the state `deleted`; existing files get the
+     * page that references them as their home, unreferenced ones start their 7 days now
+     * ([io.hiki.server.files.FileSchema.anyFilesMigration]).
      */
     val migrations: Map<Int, List<String>> = mapOf(
         1 to SharedSchema.propertyTablesM6,
@@ -81,6 +84,7 @@ internal object ServerSchema {
         24 to TextMoveSchema.migration,
         25 to SharedSchema.canvasC1,
         26 to io.hiki.server.iterations.IterationSchema.migration,
+        27 to io.hiki.server.files.FileSchema.anyFilesMigration,
     )
 
     val createAll: List<String> = SharedSchema.createAll + listOf(
@@ -105,7 +109,7 @@ internal object ServerSchema {
             received_at INTEGER NOT NULL)""",
         "CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)",
     ) + RowFeedSchema.tables + RowFeedSchema.devicesIncarnation + AccessSchema.migration + AccessSchema.groupsMigration + AccessSchema.agentsMigration +
-        AccessSchema.agentGrantsMigration + AccessSchema.propertyAccessMigration + MoveSchema.migration + io.hiki.server.files.FileSchema.migration + LogRetentionSchema.tables +
+        AccessSchema.agentGrantsMigration + AccessSchema.propertyAccessMigration + MoveSchema.migration + io.hiki.server.files.FileSchema.tables + LogRetentionSchema.tables +
         EpochSchema.tables + DeviceOwnerSchema.column + AccessSchema.pageAgentsMigration + TextMoveSchema.migration +
         io.hiki.server.iterations.IterationSchema.tables
 
@@ -114,7 +118,7 @@ internal object ServerSchema {
      * agents, M9.3; agents' workspace-level grants, M9.4), for tests that build older databases from [createAll].
      */
     val rowFeedM8: List<String> = RowFeedSchema.tables + RowFeedSchema.devicesIncarnation + AccessSchema.migration + AccessSchema.groupsMigration +
-        AccessSchema.agentsMigration + AccessSchema.agentGrantsMigration + AccessSchema.propertyAccessMigration + MoveSchema.migration + io.hiki.server.files.FileSchema.migration +
+        AccessSchema.agentsMigration + AccessSchema.agentGrantsMigration + AccessSchema.propertyAccessMigration + MoveSchema.migration + io.hiki.server.files.FileSchema.tables +
         AccessSchema.pageAgentsMigration
 
     const val SCHEMA_VERSION_KEY = "schema_version"

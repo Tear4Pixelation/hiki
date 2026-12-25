@@ -441,6 +441,12 @@ class SyncService private constructor(
     /** Runs [block] on a reader (the uploaded files' reads, `files.FileStore`); it must not write. */
     suspend fun <Result> runOnReader(block: (DriverSqlExecutor) -> Result): Result = withContext(readerDispatcher) { block(executor) }
 
+    private val fileReferenceCache = io.hiki.server.files.FileReferenceCache()
+
+    /** Which files the blocks and iterations name now (docs/files.md §4), read at most once per commit. */
+    internal suspend fun fileReferences(): io.hiki.server.files.FileReferenceIndex =
+        fileReferenceCache.at(snapshots.value.sequence) { runOnReader { executor -> io.hiki.server.files.FileReferenceIndex.load(executor) } }
+
     /** Reads [roots] and their subtrees on a reader (core `exportSubtrees`). */
     suspend fun exportSubtrees(roots: List<io.hiki.core.model.PageId>): io.hiki.core.move.MoveExport =
         withContext(readerDispatcher) { io.hiki.core.move.exportSubtrees(SqlStateView(executor), roots) }
@@ -2356,7 +2362,10 @@ class SyncService private constructor(
      * all rows are written (a new description page is there before its blocks).
      */
     private suspend fun writeRows(view: SqlStateView, rowWrites: List<RowWrite>, serverSequence: Long, touched: MutableSet<FeedScope>) {
-        for (rowWrite in rowWrites) RowSql.writeRow(executor, rowWrite.after)
+        for (rowWrite in rowWrites) {
+            RowSql.writeRow(executor, rowWrite.after)
+            noteShownFiles(rowWrite.after)
+        }
         for (rowWrite in rowWrites) {
             val scope = feedScopeOf(rowWrite.after) { pageId -> view.page(pageId)?.descriptionOf }
             val kind = SqlValue.Text(rowWrite.entityKind.storageName)
@@ -2377,6 +2386,14 @@ class SyncService private constructor(
                 RowFeedSchema.UPSERT_ROW_VERSION,
                 listOf(kind, id, SqlValue.Text(scope.kind.storageName), SqlValue.Text(scope.id), SqlValue.Integer(serverSequence)),
             )
+        }
+    }
+
+    /** docs/files.md §5: a file put on a page is in use again at once, so its unused days never run on from before. */
+    private fun noteShownFiles(row: io.hiki.core.model.Row) {
+        if (row !is io.hiki.core.model.Block || row.deleted) return
+        for (fileId in io.hiki.core.files.FileReferences.idsIn(row.text)) {
+            executor.executeBlocking(io.hiki.server.files.FileSchema.MARK_REFERENCED, listOf(SqlValue.Text(fileId.value)))
         }
     }
 

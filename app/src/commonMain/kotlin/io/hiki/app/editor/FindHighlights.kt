@@ -1,8 +1,13 @@
 package io.hiki.app.editor
 
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,7 +38,20 @@ internal class FindHighlightColors(val match: Color, val current: Color, val onC
 @Composable
 internal fun findHighlightColors(): FindHighlightColors {
     val colors = MaterialTheme.colorScheme
-    return FindHighlightColors(match = colors.tertiaryContainer, current = colors.tertiary, onCurrent = colors.onTertiary)
+    return remember(colors) { FindHighlightColors(match = colors.tertiaryContainer, current = colors.tertiary, onCurrent = colors.onTertiary) }
+}
+
+/**
+ * One [OutputTransformation] for as long as [key] is the same, running the latest [transform]. A text field given another
+ * transformation starts its text input session again. On iOS an ended session takes the keyboard from the field 10 ms
+ * later unless the next one has started, so an app that lagged lost the caret in the middle of a line; no value that
+ * can change while typing may be a key.
+ */
+@Composable
+internal fun rememberStableOutputTransformation(key: Any?, transform: TextFieldBuffer.() -> Unit): OutputTransformation {
+    // Read inside the transformation, as state: the field transforms its text again when what [transform] uses changes.
+    val latestTransform by rememberUpdatedState(transform)
+    return remember(key) { OutputTransformation { latestTransform() } }
 }
 
 /**

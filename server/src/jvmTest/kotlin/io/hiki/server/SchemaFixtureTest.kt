@@ -12,6 +12,7 @@ import io.hiki.server.accounts.firstAdminThroughSetup
 import io.hiki.server.accounts.signInThroughLogin
 import io.hiki.server.admin.backups.BackupKind
 import io.hiki.server.accounts.AccountsSchema
+import io.ktor.client.request.setBody
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.io.File
@@ -146,6 +147,9 @@ class SchemaFixtureTest {
             assertEquals(1L, count(workspaceFile, "SELECT COUNT(*) FROM page_iterations"), "${fixture.name}: the iteration")
             assertTrue(count(workspaceFile, "SELECT COUNT(*) FROM iteration_objects WHERE ref_count > 0") >= 2, "${fixture.name}: its objects")
         }
+        // Schema 28 (docs/files.md): files have a name, a home, "kept until" and "deleted at"; older files have no name.
+        for (column in listOf("name", "home_page_id", "on_files", "kept_until", "deleted_at")) assertTrue(columnExists(workspaceFile, "files", column), "${fixture.name}: files.$column")
+        if (schemaVersionOf(fixture) >= 28) assertEquals(1L, count(workspaceFile, "SELECT COUNT(*) FROM files WHERE name = 'fixture.txt' AND on_files = 1"), "${fixture.name}: the file")
         // accounts.db 13 (guest accounts, docs/guest-accounts.md §10): every existing account is a member's, with no
         // remove-after date or inviter; the admin still signs in (above).
         val accountsFile = File(dataDirectory, "accounts.db")
@@ -169,6 +173,45 @@ class SchemaFixtureTest {
         // A migration is preceded by exactly one pre-update backup; a current fixture needs none.
         val preUpdate = File(dataDirectory, "backups").list().orEmpty().filter { it.contains("-${BackupKind.PreUpdate.wireName}") }
         assertEquals(if (older) 1 else 0, preUpdate.size, fixture.name)
+    }
+
+    /**
+     * 27 → 28 (docs/files.md §4, §5): existing files get the page that shows them as their home (a live block before a
+     * deleted one), and those on no page start their week at the upgrade. Many references don't make it slow.
+     */
+    @Test
+    fun theMigrationTo28GivesExistingFilesAHome() = testApplication {
+        val dataDirectory = loadFixture(fixtureDirectories().single { it.name == "server27-accounts17" })
+        val workspaceId = File(dataDirectory, "workspaces").list()!!.single { it.endsWith(".db") }.removeSuffix(".db")
+        val workspaceFile = File(dataDirectory, "workspaces/$workspaceId.db")
+        fun id(number: Int) = number.toString(16).padStart(32, '0')
+        val many = 5_000
+        DriverManager.getConnection("jdbc:sqlite:${workspaceFile.path}").use { connection ->
+            connection.autoCommit = false
+            fun run(sql: String) = connection.createStatement().use { it.executeUpdate(sql) }
+            run("INSERT INTO file_blobs(sha256, bytes, byte_size) VALUES('sha', x'00', 1)")
+            for (number in 1..many) run("INSERT INTO files(id, state, sha256, nonce, created_by, created_at, unreferenced_since) VALUES('${id(number)}', 'ready', 'sha', 'nonce', 'u:local', 1000, 2000)")
+            fun block(blockId: String, page: String, text: String, deleted: Int) = run("INSERT INTO blocks(id, page_id, position, text, deleted) VALUES('$blockId', '$page', 'a7', '$text', $deleted)")
+            block("b1", "page-deleted", "![](hiki:file/${id(1)})", 1)
+            block("b2", "page-live", "[a](hiki:file/${id(1)}) and [b](hiki:file/${id(2)})", 0)
+            block("b3", "page-deleted", "[c](hiki:file/${id(3)})", 1)
+            block("b4", "page-many", (5..many).joinToString(" ") { "[x](hiki:file/${id(it)})" }, 0)
+            connection.commit()
+        }
+        val before = System.currentTimeMillis()
+        HostedServer(dataDirectory = dataDirectory.path).install(this)
+        startApplication()
+        val admin = browser()
+        assertEquals(HttpStatusCode.SeeOther, signInThroughLogin(admin, FIXTURE_ADMIN, FIXTURE_PASSWORD).status)
+        admin.workspaceFeed(workspaceId)
+        assertTrue(System.currentTimeMillis() - before < 60_000, "the migration took ${System.currentTimeMillis() - before} ms")
+        fun matches(number: Int, condition: String) = assertEquals(1L, count(workspaceFile, "SELECT COUNT(*) FROM files WHERE id = '${id(number)}' AND $condition"), "$number: $condition")
+        matches(1, "home_page_id = 'page-live' AND unreferenced_since IS NULL AND ever_referenced = 1 AND name = '' AND on_files = 0")
+        matches(2, "home_page_id = 'page-live' AND unreferenced_since IS NULL")
+        matches(3, "home_page_id = 'page-deleted' AND unreferenced_since >= ${before / 1000 * 1000}")
+        matches(4, "home_page_id IS NULL AND unreferenced_since >= ${before / 1000 * 1000}")
+        assertEquals((many - 4).toLong(), count(workspaceFile, "SELECT COUNT(*) FROM files WHERE home_page_id = 'page-many' AND unreferenced_since IS NULL"))
+        assertTrue(!tableExists(workspaceFile, "file_home_backfill"))
     }
 
     /**
@@ -223,6 +266,15 @@ class SchemaFixtureTest {
                 io.hiki.core.comments.CommentAuthorRef.Person(server.accounts(this).userByUsername(FIXTURE_ADMIN)!!.id.value),
             )
             assertEquals(HttpStatusCode.OK, admin.push(workspaceId, device, save).status)
+            // Since schema 28 (docs/files.md): a named file that isn't a picture, uploaded on Files.
+            val nonce = io.hiki.core.files.FileIds.newNonce()
+            val bytes = "Fixture file".encodeToByteArray()
+            val uploaded = admin.request(io.ktor.http.HttpMethod.Put, io.hiki.core.files.FileApi.filePath(workspaceId, io.hiki.core.files.FileIds.derive(nonce, bytes))) {
+                headers.append(io.hiki.core.files.FileApi.NONCE_HEADER, io.hiki.core.files.FileIds.nonceHex(nonce))
+                headers.append(io.hiki.core.files.FileApi.NAME_HEADER, io.hiki.core.files.FileApi.encodeName("fixture.txt"))
+                setBody(bytes)
+            }
+            assertEquals(HttpStatusCode.Created, uploaded.status, admin.lastBody)
             // Since accounts 17 (docs/publish.md §11): a custom address (Ready by a fake DNS answer).
             val addresses = io.hiki.server.publish.AddressService(
                 server.accounts(this), io.hiki.server.publish.AddressDns("hiki.test", resolve = { listOf("192.0.2.80") }), server.clock,

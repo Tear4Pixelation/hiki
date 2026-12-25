@@ -762,7 +762,7 @@ internal object McpToolCatalog {
             "Uploads an image (PNG, JPEG, GIF, WebP, AVIF, BMP or SVG, base64 in `data`, at most ${IMAGE_INLINE_MAX_BYTES / 1000} KB " +
                 "decoded) to a page you can edit and adds it as an image block at the end, or after after_block_id (on a canvas: " +
                 "a new card, at `canvas` or right of the content). With insert: false it is only stored: put " +
-                "`![alt](hiki:file/<id>)` on a line of its own in append_to_page or update_page within 7 days, or it is removed. " +
+                "`![alt](hiki:file/<id>)` on a line of its own in append_to_page or update_page. " +
                 "Pass request_id to make retries safe. Counts against the workspace's storage quota.",
             schema(listOf("page_id", "data")) {
                 prop("page_id", pageIdProperty)

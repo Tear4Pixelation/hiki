@@ -26,6 +26,7 @@ object PageFindContext {
     fun of(editor: PageEditorState, embeds: PageEmbeds? = null): FindContext = FindContext(
         pageTitle = editor::titleOf,
         formulaLabel = { code -> editor.formulaValues[code]?.let { result -> formulaLabel(code, result) } },
+        fileLabel = { fileId, storedLabel -> editor.files?.nameOf(fileId, storedLabel) ?: storedLabel },
         webLinks = { displayText, excluded -> webLinks(displayText, excluded) },
         embedded = { embedBlock ->
             (embeds ?: editor.embeds)?.let { pageEmbeds ->

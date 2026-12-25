@@ -66,6 +66,20 @@ class ExportPageBuilderTest {
     private fun build(pageId: PageId = fixture.hostPageId, options: ExportOptions = ExportOptions()): ExportPage = runBlocking { builder.build(pageId, options) }
 
     @Test
+    fun fileChipsExportWithTheirCurrentNames() = runBlocking {
+        val renamed = io.hiki.core.files.FileId("a".repeat(32))
+        val unknown = io.hiki.core.files.FileId("b".repeat(32))
+        fun chip(fileId: io.hiki.core.files.FileId, name: String) = io.hiki.core.markdown.FileLinkSyntax.write(fileId, name)
+        val last = fixture.store.loadBlocks(fixture.hostPageId).maxOf { it.position }
+        fixture.store.writer.submit(
+            listOf(Change.BlockCreate(BlockId.generate(), fixture.hostPageId, FractionalIndex.between(last, null), "See ${chip(renamed, "old.csv")} and ${chip(unknown, "kept.csv")}")),
+        )
+        fixture.store.awaitIdle()
+        val page = ExportPageBuilder(fixture.store.stateView, null, null, fileName = { if (it == renamed) "new.csv" else null }).build(fixture.hostPageId)
+        assertEquals("See ${chip(renamed, "new.csv")} and ${chip(unknown, "kept.csv")}", (page.blocks.last() as ExportBlock.Text).markdown)
+    }
+
+    @Test
     fun blocksInOrderWithTheDatabaseViewAsATableAndFormulaValues() {
         val page = build()
         assertEquals("Grades", page.title)

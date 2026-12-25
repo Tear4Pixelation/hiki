@@ -22,6 +22,7 @@ import io.hiki.server.accounts.browser
 import io.hiki.server.accounts.firstAdminThroughSetup
 import io.hiki.server.createBlock
 import io.hiki.server.createPage
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -165,6 +166,46 @@ class PublishApiTest {
     }
 
     /** docs/iterations.md §12: each version saves a "Published" iteration of its root page; deleting the version deletes it. */
+    /** docs/files.md §9: a chip is published as the file's current name, never as a link or a file; a deleted file blocks nothing. */
+    @Test
+    fun fileChipsArePublishedAsTheirCurrentNames() = testApplication {
+        val site = site()
+        suspend fun upload(name: String, bytes: ByteArray, page: PageId): io.hiki.core.files.FileId {
+            val nonce = io.hiki.core.files.FileIds.newNonce()
+            val id = io.hiki.core.files.FileIds.derive(nonce, bytes)
+            val response = site.admin.request(HttpMethod.Put, "${io.hiki.core.files.FileApi.filePath(site.workspaceId, id)}?page=${page.value}") {
+                headers.append(io.hiki.core.files.FileApi.NONCE_HEADER, io.hiki.core.files.FileIds.nonceHex(nonce))
+                headers.append(io.hiki.core.files.FileApi.NAME_HEADER, io.hiki.core.files.FileApi.encodeName(name))
+                setBody(bytes)
+            }
+            assertEquals(HttpStatusCode.Created, response.status, site.admin.lastBody)
+            return id
+        }
+        val shown = upload("Before.gpx", "track".encodeToByteArray(), root)
+        val elsewhere = upload("Roadmap secrets.pdf", "secret".encodeToByteArray(), secret)
+        val picture = upload("gone.png", kotlin.io.encoding.Base64.decode(pngBase64), root)
+        val chip = io.hiki.core.markdown.FileLinkSyntax.write(shown, "Before.gpx")
+        site.admin.push(
+            site.workspaceId, TestDevice(),
+            createBlock(BlockId.generate(), root, chip, key = "a5"), createBlock(BlockId.generate(), root, "![Gone](hiki:file/${picture.value})", key = "a6"),
+            createBlock(BlockId.generate(), secret, io.hiki.core.markdown.FileLinkSyntax.write(elsewhere, "Roadmap secrets.pdf"), key = "a5"),
+        )
+        assertEquals(HttpStatusCode.OK, site.admin.json(HttpMethod.Post, io.hiki.core.files.FileApi.renamePath(site.workspaceId, shown), """{"name":"After.gpx"}""").status, site.admin.lastBody)
+        assertEquals(HttpStatusCode.NoContent, site.admin.request(HttpMethod.Delete, io.hiki.core.files.FileApi.filePath(site.workspaceId, picture)).status)
+        val page = BundlePage(
+            root.value, null, "Hiki docs",
+            blocks = listOf(
+                BundleBlock("Take $chip along"), BundleBlock("![Gone](hiki:file/${picture.value})"),
+                BundleBlock("And ${io.hiki.core.markdown.FileLinkSyntax.write(elsewhere, "x")}"),
+            ),
+        )
+        site.publishOk(bundle(listOf(page)))
+        site.reader.get("/p/hiki-docs/")
+        val body = site.reader.lastBody
+        assertTrue("Take After.gpx along" in body, body)
+        assertFalse("hiki:file" in body || shown.value in body || "Roadmap secrets" in body, body)
+    }
+
     @Test
     fun publishingSavesAPublishedIteration() = testApplication {
         val site = site()

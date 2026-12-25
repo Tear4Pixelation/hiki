@@ -357,25 +357,34 @@ class InboxService internal constructor(
                 if (!page.trashed) pages[pageKey(workspaceId, pageId)] = page
             }
         }
-        return Resolution(pages, names, accountItems, gates)
+        val files = HashMap<String, String>()
+        for ((workspaceId, ofWorkspace) in rows.filter { it.fileId != null && it.workspaceId in names.workspaces }.groupBy { it.workspaceId!! }) {
+            val found = hooks.files?.resolve(viewer, workspaceId, ofWorkspace.mapTo(HashSet()) { it.fileId!! }) ?: continue
+            if (workspaceId !in gates) gates[workspaceId] = found.gate
+            for ((fileId, name) in found.names) files[pageKey(workspaceId, fileId)] = name
+        }
+        return Resolution(pages, files, names, accountItems, gates)
     }
 
     private class Names(val workspaces: Map<String, String>, val people: Map<String, String>, val agents: Map<String, String>)
 
     private inner class Resolution(
         private val pages: Map<String, InboxPage>,
+        /** The current names of the unused files the viewer may still delete ([InboxFiles]). */
+        private val files: Map<String, String>,
         private val names: Names,
         private val accountItems: Boolean,
         /** The viewer's gate in each workspace whose pages were resolved, at the snapshot [pages] were read from. */
         val gates: Map<String, DeviceGate>,
     ) {
-        /** A hash of which pages of the user's items they can View now (§8): a change makes the next answer full. */
-        val accessHash: String = sha256(pages.keys.sorted().joinToString("\n").encodeToByteArray()).toHex().take(16)
+        /** A hash of which pages of the user's items they can View now (§8), and which files' items hold: a change makes the next answer full. */
+        val accessHash: String = sha256((pages.keys.sorted() + files.entries.map { (key, name) -> "$key $name" }.sorted()).joinToString("\n").encodeToByteArray()).toHex().take(16)
 
         fun shows(row: StoredNotification): Boolean {
             if (row.event == null) return false
             val workspaceId = row.workspaceId ?: return accountItems
             if (workspaceId !in names.workspaces) return false
+            if (NotificationKind.fromWire(row.kind) == NotificationKind.FileCheck) return row.fileId?.let { pageKey(workspaceId, it) in files } == true
             val pageId = row.pageId ?: return accountItems
             return pageKey(workspaceId, pageId) in pages
         }
@@ -388,7 +397,8 @@ class InboxService internal constructor(
                 readAt = row.readAt, archivedAt = row.archivedAt, actor = actorOf(event.actor),
                 workspaceId = row.workspaceId, workspaceName = row.workspaceId?.let { names.workspaces[it] },
                 pageId = row.pageId, pageTitle = page?.title?.ifBlank { UNTITLED }, pageIcon = page?.icon, pagePath = page?.path.orEmpty(),
-                target = event.target, excerpt = event.excerpt?.let { excerptFor(row.workspaceId, it) }, quote = event.quote, version = row.version, reminder = event.reminder, check = event.check,
+                target = event.target, excerpt = event.excerpt?.let { excerptFor(row.workspaceId, it) }, quote = event.quote, version = row.version, reminder = event.reminder,
+                check = row.fileId?.let { fileId -> event.check?.copy(subjectName = files[pageKey(row.workspaceId!!, fileId)]) } ?: event.check,
             )
         }
 
@@ -417,6 +427,10 @@ class InboxService internal constructor(
         private const val FORMER_USER = "Former user"
         private const val FORMER_AGENT = "Removed agent"
         private val NEWEST_FIRST = compareByDescending<StoredNotification> { it.createdAt }.thenByDescending { it.id }
+
+        /** The file a [NotificationKind.FileCheck] item is about. */
+        private val StoredNotification.fileId: String?
+            get() = event?.check?.takeIf { kind == NotificationKind.FileCheck.name && workspaceId != null }?.subjectId?.substringAfter('/')
 
         private fun pageKey(workspaceId: String, pageId: String): String = "$workspaceId/$pageId"
     }

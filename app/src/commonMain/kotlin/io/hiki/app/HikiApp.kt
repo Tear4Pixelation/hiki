@@ -343,6 +343,11 @@ fun HikiApp(
                                     controller.open(accountKey?.let { io.hiki.app.settings.SettingsDestination.ServerDetail(it) })
                                 }
 
+                                override fun openWorkspace(workspaceId: String) {
+                                    val accountKey = currentIdentity.value?.accountKey ?: return
+                                    inboxScope.launch { accounts.backend.openWorkspace(accountKey, workspaceId) }
+                                }
+
                                 override fun joinWorkspace(workspaceId: String) {
                                     val accountKey = currentIdentity.value?.accountKey ?: return
                                     inboxScope.launch {

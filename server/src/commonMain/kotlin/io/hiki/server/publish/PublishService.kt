@@ -6,7 +6,9 @@ import io.hiki.core.export.MathKey
 import io.hiki.core.export.PublishReview
 import io.hiki.core.export.SiteExport
 import io.hiki.core.files.FileId
+import io.hiki.core.files.FileReferences
 import io.hiki.core.files.ImageFormat
+import io.hiki.core.markdown.FileLinkSyntax
 import io.hiki.core.model.PageId
 import io.hiki.core.model.isValidUuid
 import io.hiki.core.model.newUuidV7
@@ -550,9 +552,9 @@ internal class PublishService(
 
     suspend fun publish(open: OpenWorkspace, principalKey: String, actor: Actor.Person, body: PublishBody): PublishOutcome<PublishResultResponse> {
         if (availability(open.id) != PublishAvailabilities.AVAILABLE) return PublishOutcome.readOnly(PublishRefusals.PUBLISHING_OFF)
-        val bundle = body.bundle
         val policy = policyOf(open, principalKey)
-        checkBundle(policy, bundle)?.let { return it }
+        checkBundle(policy, body.bundle)?.let { return it }
+        val bundle = withFileNames(open, body.bundle)
         val label = body.label.trim()
         if (label.isNotEmpty() && !SiteSlugs.isValidLabel(label)) return PublishOutcome.invalid(PublishRefusals.LABEL_INVALID)
         val addressId = body.addressId
@@ -931,6 +933,21 @@ internal class PublishService(
     }
 
     /**
+     * [bundle] with every file chip's text brought up to the file's current name (docs/files.md §9): only for files the
+     * chip's own page shows, so a bundle can't be used to ask for names.
+     */
+    private suspend fun withFileNames(open: OpenWorkspace, bundle: PublishBundle): PublishBundle {
+        val fileStore = FileStore(open.service) { clock.now().toEpochMilliseconds() }
+        return bundle.copy(
+            pages = bundle.pages.map { page ->
+                if (page.blocks.none { FileReferences.idsIn(it.markdown.orEmpty()).isNotEmpty() }) return@map page
+                val names = fileStore.filesOf(fileStore.idsOnPage(PageId(page.id))).associate { (file, _) -> file.id to file.name }
+                page.copy(blocks = page.blocks.map { block -> block.copy(markdown = block.markdown?.let { FileLinkSyntax.refreshSnapshots(it, names::get) }) })
+            },
+        )
+    }
+
+    /**
      * Copies the workspace's files [fileIds] (originals and smaller variants) into the blob store, filling [images] and
      * [files]. [strict]: a missing or unfinished file fails the whole copy (false); otherwise it is skipped.
      */
@@ -943,7 +960,12 @@ internal class PublishService(
     ): Boolean {
         val fileStore = FileStore(open.service) { clock.now().toEpochMilliseconds() }
         for (fileId in fileIds) {
-            val stored = fileStore.file(fileId)?.takeIf { it.isReady }
+            val file = fileStore.file(fileId)
+            if (file?.isDeleted == true) continue
+            val stored = file?.takeIf { it.isReady }
+            // Files that aren't pictures are never published, only their names (docs/files.md §9); a deleted picture is
+            // "not available" on the site as in the app, no reason to refuse the page.
+            if (stored != null && stored.info == null) continue
             val bytes = stored?.let { fileStore.bytes(it) }
             if (stored == null || bytes == null) {
                 if (strict) return false else continue

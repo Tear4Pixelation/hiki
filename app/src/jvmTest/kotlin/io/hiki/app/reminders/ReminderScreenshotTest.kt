@@ -305,6 +305,11 @@ class ReminderScreenshotTest {
                 io.hiki.core.checks.CheckNames.LINKS_UNUSED, "l1", audience = "anyone", createdAt = now - 260 * 86_400_000L,
                 lastUsedAt = now - 92 * 86_400_000L, opens13Weeks = 0, thresholdDays = 90,
             ),
+        ) + InboxItem(
+            id = "c2", kind = NotificationKind.LinkCheck, sourceKey = "check:files-unused:f1", at = now - 7_200_000, readAt = null, archivedAt = null, actor = null,
+            workspaceId = InMemoryInboxRepository.ONTIC, workspaceName = "Ontic Labs", pageId = null, pageTitle = null, pageIcon = null,
+            target = null, excerpt = null, quote = null,
+            check = io.hiki.core.checks.CheckFacts(io.hiki.core.checks.CheckNames.FILES_UNUSED, "w/f1", subjectName = "raw-samples-2025.zip", thresholdDays = 7),
         ) + InMemoryInboxRepository.sampleItems(now).take(2)
         val upcomingLink = link(1, 9, "tagjan")
         val laterLink = link(11, 10, "tagjan")

@@ -225,8 +225,8 @@ class SessionSync private constructor(
     }
 
     /**
-     * Images in pages (docs/images-api.md §3): this workspace's files over the device's cache, uploaded and downloaded
-     * through the same server and credentials as the sync; null for a local-only session. Uploads run after every
+     * Images in pages (docs/images-api.md §3) and files of any type (docs/files.md §8): this workspace's files over the
+     * device's cache, uploaded and downloaded through the same server and credentials as the sync; null for a local-only session. Uploads run after every
      * sync cycle ([start]) and on [io.hiki.storage.files.PageFiles.retryUploads].
      */
     val files: io.hiki.storage.files.ClientFiles? = store?.let { sqlite ->
@@ -235,6 +235,9 @@ class SessionSync private constructor(
         }
         io.hiki.storage.files.ClientFiles(sqlite.files, fileTransport, backgroundScope)
     }
+
+    /** Files of this workspace were renamed or deleted elsewhere (docs/files.md §6): called on the UI thread. */
+    var onFilesChanged: () -> Unit = {}
 
     /**
      * Web links' favicons (docs/links.md §3.5): through this account's server when the workspace syncs with one, else
@@ -527,6 +530,10 @@ class SessionSync private constructor(
                 hub.events.collect { event ->
                     if (event is io.hiki.storage.SyncSocketEvent.PageOpened && event.workspaceId == syncWorkspaceId()) {
                         confirmedPages += event.pageId
+                        return@collect
+                    }
+                    if (event is io.hiki.storage.SyncSocketEvent.FilesChanged && event.workspaceId == syncWorkspaceId()) {
+                        onFilesChanged()
                         return@collect
                     }
                     if (event !is io.hiki.storage.SyncSocketEvent.AccessChanged || !event.lost) return@collect

@@ -1,9 +1,11 @@
 package io.hiki.storage.files
 
+import io.hiki.core.files.FileEntry
 import io.hiki.core.files.FileErrors
 import io.hiki.core.files.FileId
 import io.hiki.core.files.FileIds
 import io.hiki.core.files.FileInfo
+import io.hiki.core.files.FileList
 import io.hiki.core.files.FileStates
 import io.hiki.core.files.ImageFormat
 import io.hiki.core.files.ImageInfo
@@ -19,7 +21,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
@@ -54,14 +58,18 @@ class ClientFilesTest {
             if (!online) throw SyncTransportException.Network("offline")
         }
 
-        override suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId, bytes: ByteArray): FileInfo {
+        override suspend fun upload(id: FileId, nonce: ByteArray, pageId: PageId?, bytes: ByteArray, name: String?): FileInfo {
             reachable()
             if (full) throw SyncTransportException.QuotaExceeded()
             refuse?.let { throw FileRefusedException(it) }
+            if (id in deleted) throw FileRefusedException(FileErrors.FILE_DELETED)
+            duringUpload(id)
             check(FileIds.matches(id, nonce, bytes))
             calls += "upload ${id.value}"
             files[id] = bytes
-            return FileInfo(id.value)
+            uploadedTo[id] = pageId
+            names[id] = name.orEmpty()
+            return describe(id)
         }
 
         override suspend fun declarePending(id: FileId, pageId: PageId, pending: PendingFile) {
@@ -77,9 +85,11 @@ class ClientFilesTest {
             return true
         }
 
-        override suspend fun download(id: FileId, pageId: PageId, width: Int?): Download {
+        override suspend fun download(id: FileId, pageId: PageId?, width: Int?): Download {
             reachable()
             calls += "download ${id.value} $width"
+            if (id in deleted) return Download.Deleted
+            if (id in filesOnly && pageId != null) return Download.NotFound
             if (id in pending) return Download.Pending
             if (width != null) {
                 variants.entries.filter { it.key.first == id && it.key.second >= width }.minByOrNull { it.key.second }?.let { return Download.Bytes(it.value, it.key.second) }
@@ -90,11 +100,64 @@ class ClientFilesTest {
         /** Ready files' sizes as the server describes them. */
         val sizes = HashMap<FileId, Pair<Int, Int>>()
 
-        override suspend fun info(id: FileId, pageId: PageId): FileInfo? {
+        override suspend fun info(id: FileId, pageId: PageId?): FileInfo? {
             reachable()
             calls += "info ${id.value}"
             if (id in pending) return FileInfo(id.value, state = FileStates.STALLED, width = 800, height = 600, uploaderUserId = "someone")
-            return sizes[id]?.let { (width, height) -> FileInfo(id.value, width = width, height = height) }
+            sizes[id]?.let { (width, height) -> return FileInfo(id.value, width = width, height = height) }
+            return if (id in names) describe(id) else null
+        }
+
+        val names = HashMap<FileId, String>()
+        val uploadedTo = HashMap<FileId, PageId?>()
+        val deleted = HashSet<FileId>()
+
+        /** Readable without a page only. */
+        val filesOnly = HashSet<FileId>()
+        var isLinkSession = false
+        var forbidden = false
+        var duringUpload: suspend (FileId) -> Unit = {}
+
+        private fun describe(id: FileId) = FileInfo(
+            id.value, if (id in deleted) FileStates.DELETED else FileStates.READY, "application/octet-stream",
+            byteSize = files[id]?.size?.toLong() ?: 0, name = names[id].orEmpty(),
+        )
+
+        private fun entry(id: FileId) = FileEntry(id.value, names[id].orEmpty(), files.getValue(id).size.toLong(), "application/octet-stream", uploadedAt = 1)
+
+        override suspend fun list(): FileList {
+            reachable()
+            return FileList(files.keys.filter { it !in deleted }.map(::entry), mayUpload = true)
+        }
+
+        override suspend fun names(pageId: PageId, ids: Collection<FileId>): List<FileInfo> {
+            reachable()
+            if (isLinkSession) throw SyncTransportException.Unauthorized()
+            calls += "names ${ids.size}"
+            return ids.filter { it in names }.map(::describe)
+        }
+
+        private fun changeable(id: FileId) {
+            reachable()
+            if (id !in names) throw FileRefusedException("notFound")
+            if (id in deleted) throw FileRefusedException(FileErrors.FILE_DELETED)
+            if (forbidden) throw FileRefusedException(FileErrors.FILE_FORBIDDEN)
+        }
+
+        override suspend fun rename(id: FileId, name: String): FileEntry {
+            changeable(id)
+            names[id] = name
+            return entry(id)
+        }
+
+        override suspend fun keep(id: FileId): FileEntry {
+            changeable(id)
+            return entry(id)
+        }
+
+        override suspend fun delete(id: FileId) {
+            changeable(id)
+            deleted += id
         }
     }
 
@@ -244,7 +307,177 @@ class ClientFilesTest {
             assertTrue(cache.evictableBytes() > 0)
             assertEquals(ImageLoad.Offline, files.load(pageId, FileIds.derive(FileIds.newNonce(), old), 10), "no server, nothing cached")
             assertEquals(ClientFileCache.PENDING, cache.file(inserted.fileId)!!.state)
-            assertEquals(ImageInfo(ImageFormat.Png, 300, 300), cache.file(oldId)!!.info)
+            assertEquals(ImageInfo(ImageFormat.Png, 300, 300), cache.file(oldId)!!.image)
+        }
+    }
+
+    // ---- Files of any type (docs/files.md §8) ----
+
+    private val report = "%PDF-1.7 a report".encodeToByteArray()
+
+    @Test
+    fun aFileAddedOfflineIsKnownAtOnceAndUploadsToItsPageOrToFilesWithItsName() {
+        val transport = FakeTransport().apply { online = false }
+        withFiles(transport) { files, cache ->
+            val onPage = files.add(pageId, " Report.pdf ", report)
+            val onFiles = files.add(null, "Notes.txt", "notes".encodeToByteArray())
+            assertEquals("Report.pdf", onPage.name)
+            val known = files.known.value.getValue(onPage.fileId)
+            assertEquals(listOf("Report.pdf", FileStates.PENDING, "${report.size}"), listOf(known.name, known.state, "${known.byteSize}"))
+            assertEquals(false, files.uploadPending())
+            assertEquals(UploadState.Waiting, files.uploads.value[onFiles.fileId])
+            assertContentEquals(report, assertIs<FileResult.Ok<ByteArray>>(files.bytes(pageId, onPage.fileId)).value, "opened from the device")
+            assertEquals(FileResult.Offline, files.reload())
+
+            transport.online = true
+            assertTrue(files.uploadPending())
+            assertEquals(pageId, transport.uploadedTo.getValue(onPage.fileId))
+            assertNull(transport.uploadedTo.getValue(onFiles.fileId))
+            assertEquals("Notes.txt", transport.names[onFiles.fileId])
+            assertEquals(1, transport.calls.count { it.startsWith("pending") }, "only a page has others waiting")
+            assertEquals(FileStates.READY, files.known.value.getValue(onFiles.fileId).state)
+            assertTrue(files.uploads.value.isEmpty())
+            assertEquals(ClientFileCache.UPLOADED, cache.stateOf(onFiles.fileId))
+        }
+    }
+
+    @Test
+    fun aFullWorkspaceKeepsAFileForFilesWaitingAndADeletedIdIsDropped() {
+        val transport = FakeTransport().apply { full = true }
+        withFiles(transport) { files, cache ->
+            val fileId = files.add(null, "Report.pdf", report).fileId
+            files.uploadPending()
+            assertEquals(UploadState.WorkspaceFull, files.uploads.value[fileId])
+            transport.full = false
+            transport.deleted += fileId
+            assertTrue(files.uploadPending())
+            assertNull(files.uploads.value[fileId])
+            assertNull(cache.file(fileId))
+            assertEquals(FileStates.DELETED, files.known.value.getValue(fileId).state)
+        }
+    }
+
+    @Test
+    fun aFileDeletedOrRenamedWhileItUploadsIsDeletedOrRenamedOnTheServerToo() {
+        val transport = FakeTransport().apply { online = false }
+        withFiles(transport) { files, cache ->
+            val dropped = files.add(null, "Dropped.txt", "dropped".encodeToByteArray()).fileId
+            val renamed = files.add(null, "Draft.pdf", report).fileId
+            files.uploadPending()
+            transport.duringUpload = { id -> if (id == dropped) files.delete(id) else files.rename(id, "Final.pdf") }
+            transport.online = true
+            files.uploadPending()
+            assertTrue(dropped in transport.deleted)
+            assertNull(cache.file(dropped))
+            assertEquals(FileStates.DELETED, files.known.value.getValue(dropped).state)
+            assertEquals("Final.pdf", transport.names[renamed])
+            assertEquals("Final.pdf", files.known.value.getValue(renamed).name)
+            assertTrue(files.uploads.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun namesComeFromTheServerAndADeletedFileLeavesTheDevice() {
+        val transport = FakeTransport()
+        withFiles(transport) { files, cache ->
+            val fileId = files.add(pageId, "Report.pdf", report).fileId
+            files.uploadPending()
+            transport.names[fileId] = "Annual report.pdf"
+            files.refresh(pageId, listOf(fileId))
+            assertEquals("Annual report.pdf", files.known.value.getValue(fileId).name)
+
+            transport.isLinkSession = true
+            transport.names[fileId] = "Shared.pdf"
+            files.refresh(pageId, listOf(fileId))
+            assertEquals("Shared.pdf", files.known.value.getValue(fileId).name, "asked one by one")
+
+            transport.isLinkSession = false
+            transport.deleted += fileId
+            files.refresh(pageId, listOf(fileId))
+            assertEquals(FileStates.DELETED, files.known.value.getValue(fileId).state)
+            assertNull(cache.file(fileId))
+            assertEquals(FileResult.Deleted, files.bytes(pageId, fileId))
+        }
+    }
+
+    @Test
+    fun theListAndItsActionsKeepNamesAndCachedBytesInStep() {
+        val transport = FakeTransport()
+        withFiles(transport) { files, cache ->
+            val fileId = files.add(null, "Report.pdf", report).fileId
+            val otherId = files.add(null, "Other.txt", "other".encodeToByteArray()).fileId
+            files.uploadPending()
+            assertNull(files.list.value)
+            assertEquals(2, assertIs<FileResult.Ok<FileListing>>(files.reload()).value.files.size)
+            assertEquals(FileResult.Failed(FileErrors.FILE_NAME_INVALID), files.rename(fileId, "  "))
+            assertIs<FileResult.Ok<FileEntry>>(files.rename(fileId, "New.pdf"))
+            assertEquals("New.pdf", files.list.value!!.files.single { it.id == fileId.value }.name)
+            assertEquals("New.pdf", files.known.value.getValue(fileId).name)
+            assertIs<FileResult.Ok<FileEntry>>(files.keep(fileId))
+
+            transport.forbidden = true
+            assertEquals(FileResult.NotAllowed, files.delete(fileId))
+            transport.forbidden = false
+            assertIs<FileResult.Ok<Unit>>(files.delete(fileId))
+            assertNull(cache.file(fileId))
+            assertEquals(listOf(otherId.value), files.list.value!!.files.map { it.id })
+            assertEquals(FileResult.NotFound, files.delete(FileIds.derive(FileIds.newNonce(), report)))
+
+            transport.deleted += otherId
+            files.reload()
+            assertNull(cache.file(otherId), "not listed any more: its bytes leave the device")
+            transport.online = false
+            assertEquals(FileResult.Offline, files.delete(otherId))
+        }
+    }
+
+    @Test
+    fun aFileThatIsNoPictureNeverBreaksDrawingAndIsReadWithoutItsPageWhenThePageDoesNotNameItYet() {
+        val transport = FakeTransport()
+        withFiles(transport) { files, cache ->
+            val fileId = FileIds.derive(FileIds.newNonce(), report)
+            transport.files[fileId] = report
+            assertEquals(ImageLoad.NotFound, files.load(pageId, fileId, 300))
+            assertEquals(ImageLoad.NotFound, files.original(pageId, fileId), "cached now, still no picture")
+            assertNull(cache.file(fileId)!!.image)
+            val unsafe = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>1</script></svg>".encodeToByteArray()
+            assertEquals(ImageLoad.NotFound, files.original(pageId, files.add(pageId, "drawing.svg", unsafe).fileId))
+
+            val onFilesOnly = FileIds.derive(FileIds.newNonce(), report)
+            transport.files[onFilesOnly] = report
+            transport.filesOnly += onFilesOnly
+            assertContentEquals(report, assertIs<FileResult.Ok<ByteArray>>(files.bytes(pageId, onFilesOnly)).value)
+            assertEquals(FileResult.NotFound, files.bytes(null, FileIds.derive(FileIds.newNonce(), report)))
+        }
+    }
+
+    /** Names survive a restart; a purge takes those no block names, and never a file still on its way to Files. */
+    @Test
+    fun namesAreKeptOnTheDeviceUntilAPurgeAndUploadsToFilesSurviveIt() = runBlocking {
+        val store = openTestStore(newTestDirectory())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transport = FakeTransport()
+            val files = ClientFiles(store.files, transport, scope)
+            val seen = FileIds.derive(FileIds.newNonce(), report)
+            transport.files[seen] = report
+            transport.names[seen] = "Seen.pdf"
+            files.refresh(pageId, listOf(seen))
+            transport.online = false
+            val waiting = files.add(null, "Waiting.pdf", report).fileId
+
+            val reopened = ClientFiles(store.files, null, scope)
+            withTimeout(10_000) { reopened.known.first { it.size == 2 } }
+            assertEquals("Seen.pdf", reopened.known.value.getValue(seen).name)
+            reopened.restoreUploadStates()
+            assertEquals(UploadState.Waiting, reopened.uploads.value[waiting])
+
+            store.read { executor -> io.hiki.storage.PurgeSql.purgeUnreferencedFiles(executor) }
+            assertEquals(listOf(waiting.value), store.files.knownFiles().map { it.id })
+            assertEquals("Waiting.pdf", store.files.file(waiting)!!.name)
+        } finally {
+            scope.cancel()
+            store.close()
         }
     }
 }

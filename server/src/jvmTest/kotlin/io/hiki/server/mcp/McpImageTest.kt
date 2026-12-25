@@ -6,6 +6,7 @@ import io.hiki.server.access.json
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,6 +55,11 @@ class McpImageTest {
         assertEquals("![A chart](hiki:file/$fileId)", uploaded.structured["markdown"]!!.jsonPrimitive.content)
         assertEquals(40, uploaded.structured["width"]!!.jsonPrimitive.content.toInt())
         assertTrue("![A chart](hiki:file/$fileId)" in client.ok("read_page", """{"page_id":"$page"}""").toolText)
+
+        // A chip of any file stays the Markdown it is (docs/files.md §9).
+        val chip = "[Report \\[final\\].pdf](hiki:file/${"ab".repeat(16)})"
+        client.ok("append_to_page", """{"page_id":"$page","markdown":${JsonPrimitive("See $chip")}}""")
+        assertTrue("See $chip" in client.ok("read_page", """{"page_id":"$page"}""").toolText)
 
         // Read back: the same bytes as MCP image content; info_only gives the facts.
         val read = client.ok("read_image", """{"page_id":"$page","file_id":"hiki:file/$fileId"}""")

@@ -134,12 +134,6 @@ class WorkspaceRegistry(
     private var nextTicket = 0L
     private var servingTicket = 0L
     private val abandonedTickets = HashSet<Long>()
-    /**
-     * Whether an open workspace is full (hosted mode's quotas set it): the file collector then frees a purge's files at
-     * once (docs/images.md §7). Null: never full (local mode).
-     */
-    @kotlin.concurrent.Volatile
-    var isFull: (suspend (OpenWorkspace) -> Boolean)? = null
 
     /** Told after a commit of a workspace purged pages (the inbox drops their items, notifications-api.md §3). */
     @kotlin.concurrent.Volatile
@@ -155,13 +149,13 @@ class WorkspaceRegistry(
         }
     }
 
-    /** One file collection pass over the open workspaces (each only when due, [io.hiki.server.files.FileCollector]). */
+    /** One sweep of the files of the open workspaces (each only when due, [io.hiki.server.files.FileCollector]). */
     internal suspend fun collectFiles() {
         val ids = openWorkspaceIds()
         fileCollector.retain(ids)
         for (id in ids) {
             try {
-                withWorkspace(id) { open -> fileCollector.sweepIfDue(open) { isFull?.invoke(open) == true } }
+                withWorkspace(id) { open -> fileCollector.sweepIfDue(open) }
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 throw cancellation
             } catch (failure: Exception) {

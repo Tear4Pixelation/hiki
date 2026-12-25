@@ -366,10 +366,20 @@ internal object ClientMigrations {
         "CREATE INDEX iteration_cache_by_use ON iteration_cache(last_used)",
     )
 
+    /**
+     * Version 22 (files of any type, docs/files.md §8): `local_files.name`, the name a file waiting to upload was added
+     * under, and `known_files`, what the server last said of the files whose chips this device shows (a `FileInfo` as
+     * JSON), so chips have their current names offline.
+     */
+    private val toVersion22: List<String> = listOf(
+        "ALTER TABLE local_files ADD COLUMN name TEXT NOT NULL DEFAULT ''",
+        "CREATE TABLE known_files(id TEXT PRIMARY KEY NOT NULL, info TEXT NOT NULL)",
+    )
+
     val all: List<List<String>> = listOf(
         toVersion1, toVersion2, toVersion3, toVersion4, toVersion5, toVersion6, toVersion7, toVersion8, toVersion9, toVersion10,
         toVersion11, toVersion12, toVersion13, toVersion14, toVersion15, toVersion16, toVersion17, toVersion18, toVersion19, toVersion20,
-        toVersion21,
+        toVersion21, toVersion22,
     )
 
     /** The schema version this build writes. */
