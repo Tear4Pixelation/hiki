@@ -568,6 +568,7 @@ fun Application.hikiModule(
         if (accounts != null) refusedDebugAccessRoutes()
         syncSocket(sockets)
         appDownloadRoutes(downloads)
+        config.webDirectory?.let { directory -> if (webApp != null) spellingRoutes(SpellingFiles(directory), webApp) }
         if (webApp != null) webAppFileRoutes(webApp)
     }
 }
@@ -695,7 +696,7 @@ private suspend fun healthBody(security: ServerSecurity, webApp: WebAppFiles?, d
  * The release version, reported by `/health`: YY.MM.batch.patch (docs/deploy.md, "Version scheme"). The single source:
  * the build reads it from here for the release archive, the desktop package and the Android version.
  */
-const val SERVER_VERSION: String = "26.12.14.0"
+const val SERVER_VERSION: String = "26.12.15.0"
 
 /**
  * The day [SERVER_VERSION] was released, `yyyy-mm-dd`; bumped with it (docs/deploy.md "Version scheme"). Reported by

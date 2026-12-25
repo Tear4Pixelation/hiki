@@ -139,7 +139,8 @@ internal object AccountsSchema {
     /**
      * Schema 10 (account preferences, ui-settings.md §8.2): the user's own preferences, keys from
      * [io.hiki.core.accounts.AccountPreferences.ALLOWED_KEYS], values of at most 256 bytes. `updated_at` is the server's
-     * receive time (last write wins) and strictly increases per user, so its maximum is the set's version.
+     * receive time (last write wins) and strictly increases per user, so its maximum is the set's version. The keys
+     * `spelling/…` are the user's words, rules and languages, with an `updated_at` of their own ([SpellingDirectory]).
      */
     private val preferenceStatements: List<String>
         get() = listOf(

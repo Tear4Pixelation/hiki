@@ -87,6 +87,9 @@ class OutgoingPathsTest {
         Permitted("WebAppRoutes.kt", "call.respondWebAppFile(webApp, file)", "the web app bundle (public files, no data)"),
         Permitted("WebAppRoutes.kt", "internal suspend fun ApplicationCall.respondWebAppFile(", "the helper's declaration"),
         Permitted("WebAppRoutes.kt", "respond(FileContent(file))", "the web app bundle"),
+        Permitted("SpellingRoutes.kt", "call.respondSpellingFile(", "the web app's spelling engine and languages (public files of the release, fixed names), no data"),
+        Permitted("SpellingRoutes.kt", "private suspend fun ApplicationCall.respondSpellingFile(", "the helper's declaration"),
+        Permitted("SpellingRoutes.kt", "respond(FileContent(file, WebAppFiles.contentTypeOf(name)))", "the same files; SpellingFiles.resolve finds nothing outside spelling/"),
         Permitted("AppDownloads.kt", "call.respond(FileContent(file, kind.contentType))", "the public app files (APK, desktop archive) the admin put into downloads/; no data"),
         Permitted("WebAppRoutes.kt", "channel.writeFully(chunk, 0, read)", "the web app bundle's bytes"),
         // Declarations.
@@ -228,7 +231,7 @@ class OutgoingPathsTest {
      * types, and empty redirects. M9.8: `respondOAuthError` (OAuthRoutes) writes an RFC 6749 error (`error`,
      * `error_description`: constants) through `respondAuthJson`. Account preferences (`PreferenceRoutes.kt`, ui-settings.md
      * §8.2): the caller's own [io.hiki.core.accounts.PreferencesResponse] (allowlisted keys from `user_preferences`, read by
-     * their own user id) through `respondAuthJson`, refusals through `respondError`.
+     * their own user id) and [io.hiki.core.accounts.SpellingResponse] (§8.2a, likewise) through `respondAuthJson`, refusals through `respondError`.
      */
     private val identityHelperCall = Regex("""\b(respondAuthPage|respondNotFoundPage|respondAuthJson|respondSeeOther|respondSessionEnded|respondAnotherAccount|respondAdminAccountOnly|respondAuthAsset|respondAuthAssetMissing|respondServerIcon|respondNotModified|respondOAuthError)\(""")
 

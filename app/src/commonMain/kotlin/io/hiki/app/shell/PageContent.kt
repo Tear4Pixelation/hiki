@@ -34,6 +34,10 @@ import io.hiki.app.editor.LinkablePage
 import io.hiki.app.editor.PageEditing
 import io.hiki.app.editor.PageEditor
 import io.hiki.app.editor.PageEditorState
+import io.hiki.app.editor.spelling.AttachPageSpelling
+import io.hiki.app.editor.spelling.SpellingPanelMetrics
+import io.hiki.app.editor.spelling.SpellingSheet
+import io.hiki.app.editor.spelling.SpellingSidebar
 import io.hiki.app.editor.PageTitleBottomSpacing
 import io.hiki.app.editor.PageTitleText
 import io.hiki.app.sidebar.PageId
@@ -90,6 +94,11 @@ internal fun PageContent(
     val iterations = io.hiki.app.iterations.LocalShellIterations.current?.takeIf { controller -> pageId != null && controller.pageId?.value == pageId.value }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val iterationsPanel = iterations != null && iterations.panelOpen && !iterations.phone
+        // Spelling's sidebar (docs/ui-spelling.md): beside the page, over it when the page would get too narrow, on
+        // phones a sheet at the bottom.
+        val shellSpelling = LocalShellSpelling.current?.takeIf { it.panelOpen }
+        val spelling = shellSpelling?.available()
+        val spellingInline = maxWidth >= SpellingPanelMetrics.InlineMinWidth
         val iterationsInline = iterationsPanel && maxWidth >= io.hiki.app.comments.CommentsMetrics.PanelInlineMinWidth
         androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
@@ -110,6 +119,17 @@ internal fun PageContent(
                 }
             }
             if (iterationsInline && iterations != null) io.hiki.app.iterations.IterationsPanel(iterations)
+            if (spelling != null && spellingInline) SpellingSidebar(spelling, isFloating = false, onClose = { shellSpelling.close() }, onSettings = shellSpelling.openSettings)
+        }
+        if (spelling != null && !spellingInline) {
+            if (maxWidth < PhoneWidth) {
+                SpellingSheet(
+                    spelling, maxHeight * SpellingPanelMetrics.SHEET_HEIGHT_FRACTION,
+                    onClose = { returnFocus -> shellSpelling.close(returnFocus) }, onSettings = shellSpelling.openSettings, Modifier.align(Alignment.BottomCenter),
+                )
+            } else {
+                SpellingSidebar(spelling, isFloating = true, onClose = { shellSpelling.close() }, onSettings = shellSpelling.openSettings, Modifier.align(Alignment.TopEnd))
+            }
         }
     }
 }
@@ -231,6 +251,7 @@ private fun PageContentColumn(
                     outline.reducedMotion = reducedMotion
                 }
                 LaunchedEffect(outline) { outline.releaseLockOnScroll() }
+                AttachPageSpelling(openEditor)
                 if (outlineHost != null) {
                     DisposableEffect(outline, outlineHost) {
                         outlineHost.attach(outline)

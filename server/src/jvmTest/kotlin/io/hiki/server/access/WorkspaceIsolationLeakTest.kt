@@ -142,6 +142,8 @@ class WorkspaceIsolationLeakTest {
             // Account preferences (ui-settings.md §8.2): the caller's own allowlisted keys, never a workspace's
             // (PreferencesLeakTest: other users, agents, link sessions and guests).
             "GET /api/v1/me/preferences", "PATCH /api/v1/me/preferences",
+            // The caller's own words, rules and languages of the spell checker (§8.2a; AccountSpellingTest).
+            "GET /api/v1/me/spelling", "PATCH /api/v1/me/spelling",
             // M9.4: the caller's own agents and keys (someone else's agent: 404), and an agent key's own access.
             "GET /api/v1/account/agents", "POST /api/v1/account/agents", "PATCH /api/v1/account/agents/{agentId}",
             "DELETE /api/v1/account/agents/{agentId}", "GET /api/v1/account/agents/{agentId}/keys", "POST /api/v1/account/agents/{agentId}/keys",

@@ -66,6 +66,7 @@ object AndroidHiki {
             if (!failed) return existing
         }
         val applicationContext = context.applicationContext
+        io.hiki.app.spelling.AndroidSpelling.applicationContext = applicationContext
         // Time format "System" follows the system's 24-hour switch, which only a Context can read.
         io.hiki.app.settings.androidUses24HourTime = android.text.format.DateFormat.is24HourFormat(applicationContext)
         return processScope.async {

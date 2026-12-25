@@ -809,6 +809,13 @@ interface AccountBackend {
     /** Changes the account's preferences (`PATCH /api/v1/me/preferences`): the server keeps the last write it receives. */
     suspend fun changePreferences(accountKey: String, patch: io.hiki.core.accounts.PreferencesPatch): AccountCallResult<io.hiki.core.accounts.PreferencesResponse> =
         AccountCallResult.NoAccount
+
+    /** The account's words, turned-off rules and languages of the spell checker (`GET /api/v1/me/spelling`, ui-settings.md §8.2a). */
+    suspend fun spelling(accountKey: String): AccountCallResult<io.hiki.core.accounts.SpellingResponse> = AccountCallResult.NoAccount
+
+    /** Changes them (`PATCH /api/v1/me/spelling`); the answer is what the server has afterwards. */
+    suspend fun changeSpelling(accountKey: String, patch: io.hiki.core.accounts.SpellingPatch): AccountCallResult<io.hiki.core.accounts.SpellingResponse> =
+        AccountCallResult.NoAccount
 }
 
 private val NO_CONSENT_CHANGES: kotlinx.coroutines.flow.SharedFlow<String> = kotlinx.coroutines.flow.MutableSharedFlow()

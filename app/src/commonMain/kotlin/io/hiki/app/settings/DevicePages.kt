@@ -27,6 +27,7 @@ import io.hiki.app.identity.SegmentedGroup
 import io.hiki.app.identity.segmentShape
 import io.hiki.app.theme.withThemeFontFamily
 import io.hiki.app.ui.menu.HikiColorStyle
+import io.hiki.app.spelling.currentSpellChecking
 import io.hiki.app.ui.snackbar.LocalHikiSnackbars
 import kotlinx.coroutines.launch
 
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
 
 /** Section spacing: 24 dp between sections. */
 @Composable
-private fun SectionGap() = Spacer(Modifier.height(24.dp))
+internal fun SectionGap() = Spacer(Modifier.height(24.dp))
 
 /**
  * The text size preview (ui-settings.md §2.1, the user's review 2026-11-17): a segment of its own above the size
@@ -191,7 +192,13 @@ internal fun AppearancePage(preferences: DevicePreferences, menuColors: Boolean,
  * the comments sidebar's ⋮ menu), null where comments don't exist.
  */
 @Composable
-internal fun EditingPage(preferences: EditorPreferences, compact: Boolean, inlineComments: io.hiki.app.comments.InlineCommentsPreference? = null) {
+internal fun EditingPage(
+    preferences: EditorPreferences,
+    compact: Boolean,
+    inlineComments: io.hiki.app.comments.InlineCommentsPreference? = null,
+    onOpenSpelling: () -> Unit = {},
+    hasKeyboardAutocorrect: Boolean = supportsAutocorrect(),
+) {
     val settings by preferences.settings.collectAsState()
     val snackbars = LocalHikiSnackbars.current
     val scope = rememberCoroutineScope()
@@ -204,20 +211,23 @@ internal fun EditingPage(preferences: EditorPreferences, compact: Boolean, inlin
     }
     SectionGap()
 
+    val spelling = currentSpellChecking()
+    val typingRows = if (spelling != null) 4 else 3
     SectionHeader("Typing", SectionNote.Account)
     SegmentedGroup {
         SwitchRow(
-            SettingIds.SMART_QUOTES, 0, 3, "Smart quotes and dashes", settings.smartQuotes, preferences::setSmartQuotes,
+            SettingIds.SMART_QUOTES, 0, typingRows, "Smart quotes and dashes", settings.smartQuotes, preferences::setSmartQuotes,
             testTag = "settings-smart-quotes", supporting = "Turns \"…\" into “…” and -- into –",
         )
         SwitchRow(
-            SettingIds.AUTO_PAIR, 1, 3, "Close brackets and quotes", settings.autoPair, preferences::setAutoPair,
+            SettingIds.AUTO_PAIR, 1, typingRows, "Close brackets and quotes", settings.autoPair, preferences::setAutoPair,
             testTag = "settings-auto-pair", supporting = "Typing a closing ) or ** moves past the one already there",
         )
         SwitchRow(
-            SettingIds.INLINE_MENUS, 2, 3, "Slash and link menus", settings.inlineMenus, preferences::setInlineMenus,
+            SettingIds.INLINE_MENUS, 2, typingRows, "Slash and link menus", settings.inlineMenus, preferences::setInlineMenus,
             testTag = "settings-inline-menus", supporting = "/ opens the block menu, [[ the page picker",
         )
+        if (spelling != null) SpellingLinkRow(spelling, settings, 3, typingRows, onOpenSpelling)
     }
     SectionGap()
 
@@ -256,18 +266,11 @@ internal fun EditingPage(preferences: EditorPreferences, compact: Boolean, inlin
             testTag = "settings-time-format",
         )
     }
-    SectionGap()
-
-    // This device's (the platform's dictionaries).
-    SectionHeader("Spelling", SectionNote.Device)
-    val spellCheckAvailable = supportsAutocorrect()
-    SegmentedGroup {
-        SwitchRow(
-            SettingIds.SPELL_CHECK, 0, 1, "Check spelling", settings.spellCheck && spellCheckAvailable, preferences::setSpellCheck,
-            testTag = "settings-spell-check",
-            supporting = if (spellCheckAvailable) "The keyboard's corrections and suggestions" else "Not available on this device yet",
-            enabled = spellCheckAvailable,
-        )
+    // Without Hiki's own checker; else it is on the Spelling page.
+    if (spelling == null && hasKeyboardAutocorrect) {
+        SectionGap()
+        SectionHeader("Keyboard", SectionNote.Device)
+        SegmentedGroup { KeyboardAutocorrectRow(preferences, settings, 0, 1) }
     }
 
     if (inlineComments != null) {

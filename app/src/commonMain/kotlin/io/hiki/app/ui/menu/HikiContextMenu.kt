@@ -1,6 +1,9 @@
 package io.hiki.app.ui.menu
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -26,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -70,6 +74,10 @@ class ContextMenuItem(
     val submenu: List<ContextMenuItem>? = null,
     /** A destructive item (delete), drawn in `error` (HikiMenu's danger items). */
     val danger: Boolean = false,
+    /** The most likely choice, its label in bold. */
+    val emphasized: Boolean = false,
+    /** A line of small text that can't be chosen (a grammar rule's reason); give it with [enabled] false. */
+    val isNote: Boolean = false,
 )
 
 /** A context menu's groups of items; built when it opens and again on every recomposition while open. */
@@ -81,9 +89,14 @@ typealias ContextMenuGroups = List<List<ContextMenuItem>>
  */
 data class MenuAvoidLine(val top: Float, val bottom: Float)
 
-/** Where a context menu is open and which item the keyboard highlights. */
+/**
+ * Where a context menu is open and which item the keyboard highlights.
+ *
+ * [isWhileTyping]: the menu is open over a text the user goes on writing (the spelling corrections, ui-spelling.md):
+ * Tab and Shift+Tab move the highlight, and Space, ← and → belong to the text like every other key: they close the menu.
+ */
 @Stable
-class HikiContextMenuState {
+class HikiContextMenuState(private val isWhileTyping: Boolean = false, private val onClose: () -> Unit = {}) {
     /** The menu's top-left corner in the coordinates of the layout holding [HikiContextMenuPopup]; null: closed. */
     var position: Offset? by mutableStateOf(null)
         private set
@@ -123,6 +136,7 @@ class HikiContextMenuState {
         position = null
         highlighted = -1
         closeSubmenu()
+        onClose()
     }
 
     /** Opens the submenu of item [index]; [fromKeyboard] highlights its selected (else first enabled) item. */
@@ -152,6 +166,18 @@ class HikiContextMenuState {
         val items = groups.flatten()
         val submenu = items.getOrNull(openSubmenu)?.submenu
         if (submenu != null && submenuHighlighted >= 0 && handleSubmenuKey(event.key, submenu)) return true
+        if (isWhileTyping) {
+            when (event.key) {
+                Key.Tab -> {
+                    highlighted = nextEnabled(items, highlighted, if (event.isShiftPressed) -1 else 1)
+                    return true
+                }
+                Key.Spacebar, Key.DirectionLeft, Key.DirectionRight -> {
+                    close()
+                    return false
+                }
+            }
+        }
         when (event.key) {
             Key.DirectionDown -> { closeSubmenu(); highlighted = nextEnabled(items, highlighted, 1) }
             Key.DirectionUp -> { closeSubmenu(); highlighted = nextEnabled(items, highlighted, -1) }
@@ -255,10 +281,11 @@ suspend fun PointerInputScope.consumeSecondaryPresses(
 
 /**
  * The open menu, at [HikiContextMenuState.position] in the coordinates of the layout this is placed in (it opens
- * towards the bottom-end and flips when it does not fit the window). It never takes focus.
+ * towards the bottom-end and flips when it does not fit the window). It never takes focus. [placement] places it another
+ * way; [maxHeight] makes it scroll from there on.
  */
 @Composable
-fun HikiContextMenuPopup(state: HikiContextMenuState, groups: ContextMenuGroups) {
+fun HikiContextMenuPopup(state: HikiContextMenuState, groups: ContextMenuGroups, placement: PopupPositionProvider? = null, maxHeight: Dp = Dp.Unspecified) {
     val position = state.position ?: return
     val avoidLine = state.avoidLine
     val gap = with(LocalDensity.current) { ContextMenuLineGap.roundToPx() }
@@ -270,19 +297,21 @@ fun HikiContextMenuPopup(state: HikiContextMenuState, groups: ContextMenuGroups)
         }
     }
     Popup(
-        popupPositionProvider = positionProvider,
+        popupPositionProvider = placement ?: positionProvider,
         onDismissRequest = state::close,
         properties = PopupProperties(focusable = false, dismissOnClickOutside = true),
     ) {
         Box(Modifier.testTag(CONTEXT_MENU_TAG)) {
-            HikiMenuContent(arrowKeysMoveFocus = false) {
+            HikiMenuContent(arrowKeysMoveFocus = false, maxHeight = maxHeight) {
                 var itemIndex = 0
                 groups.filter { it.isNotEmpty() }.forEach { items ->
                     group {
                         items.forEach { contextItem ->
                             val index = itemIndex++
                             val submenuItems = contextItem.submenu
-                            if (submenuItems == null) {
+                            if (contextItem.isNote) {
+                                note(contextItem.text)
+                            } else if (submenuItems == null) {
                                 contextMenuItem(contextItem, highlighted = index == state.highlighted) { state.close() }
                             } else {
                                 submenu(
@@ -311,6 +340,15 @@ fun HikiContextMenuPopup(state: HikiContextMenuState, groups: ContextMenuGroups)
     }
 }
 
+private fun HikiMenuGroupScope.note(text: String) = custom { colors ->
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.itemText,
+        modifier = Modifier.padding(horizontal = HikiMenuDefaults.ItemHorizontalPadding, vertical = 8.dp),
+    )
+}
+
 private fun HikiMenuGroupScope.contextMenuItem(contextItem: ContextMenuItem, highlighted: Boolean, closeMenu: () -> Unit) {
     item(
         text = contextItem.text,
@@ -320,6 +358,7 @@ private fun HikiMenuGroupScope.contextMenuItem(contextItem: ContextMenuItem, hig
         selected = contextItem.selected,
         highlighted = highlighted,
         danger = contextItem.danger,
+        emphasized = contextItem.emphasized,
         onClick = {
             closeMenu()
             contextItem.onClick()

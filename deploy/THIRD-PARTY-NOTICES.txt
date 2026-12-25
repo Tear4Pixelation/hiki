@@ -28,6 +28,61 @@ The server's sign-in pages and the web app (web/) include:
   JetBrains Mono                    SIL Open Font License 1.1      https://github.com/JetBrains/JetBrainsMono
   webpack runtime and bundled modules: see the *.LICENSE.txt files in web/.
 
+Spelling and grammar (the web app, the desktop app, the Android and the iOS app) include:
+  nlprule, our fork                 (MIT or Apache-2.0) and        https://github.com/Tear4Pixelation/nlprule
+                                    LGPL 2.1 or later              (original: https://github.com/bminixhofer/nlprule)
+  LanguageTool 6.9-SNAPSHOT         LGPL 2.1 or later              https://github.com/languagetool-org/languagetool
+  (rules, dictionaries and algorithms, changed: converted to the files of the fork, whose README says how. The commit the
+  engine was built from is "source" in tools/spelling/manifest.json. The dictionaries below are from LanguageTool too,
+  whose resource directories have their authors and notices.)
+
+  The engine's libraries (the MIT License or the Apache License 2.0, at our choice, if nothing else is stated):
+  Oniguruma (desktop, Android)      BSD 2-Clause License           https://github.com/kkos/oniguruma
+  onig, onig_sys, bincode, fancy-regex, whatlang, zmij
+                                    MIT License                    https://github.com/rust-onig/rust-onig
+                                                                   https://github.com/servo/bincode
+                                                                   https://github.com/fancy-regex/fancy-regex
+                                                                   https://github.com/greyblake/whatlang-rs
+                                                                   https://github.com/dtolnay/zmij
+  brotli-decompressor, alloc-no-stdlib, alloc-stdlib
+                                    BSD 3-Clause License           https://github.com/dropbox/rust-brotli-decompressor
+                                                                   https://github.com/dropbox/rust-alloc-no-stdlib
+  foldhash                          zlib License                   https://github.com/orlp/foldhash
+  aho-corasick, memchr              MIT License or Unlicense       https://github.com/BurntSushi
+  Rust's standard library; allocator-api2, bimap, bit-set, bit-vec, bitflags, cfg-if, crossbeam, either, equivalent,
+  fs-err, half, hashbrown, itertools, itoa, lazy_static, log, once_cell, rayon, rayon-cond, regex, serde, serde_json,
+  thiserror, unicase                                               https://crates.io
+
+  The dictionaries, with their licences as LanguageTool's notes state them ("tags": parts of speech and base forms):
+  Arabic                            GPL 2.0 or later / LGPL 2.1 / MPL 1.1
+  Asturian                          GPL 3.0
+  Breton                            GPL
+  Catalan                           LGPL 2.1 / GPL 2.0
+  Crimean Tatar                     MPL 1.1
+  Danish                            GPL 2.0 / LGPL 2.1 / MPL 1.1
+  Dutch                             LGPL 2.1 or later; CC BY 3.0
+  English                           LGPL 2.1 (package), public domain and permissive word lists
+  Esperanto                         GPL
+  French                            CC BY-SA 4.0 (tags), MPL 2.0 (spelling)
+  Galician                          GPL 3.0
+  German (Germany, Austria, Switzerland)
+                                    CC BY-SA 4.0 (tags), GPL 2.0 / GPL 3.0 (spelling)
+  Greek                             LGPL; MPL 1.1 / GPL 2.0 / LGPL 2.1
+  Italian                           CC BY-SA 2.0 / LGPL (tags), GPL 3.0 (spelling)
+  Polish                            BSD (tags), GPL / LGPL / MPL (spelling)
+  Portuguese                        LGPL 2.1
+  Romanian                          LGPL; GPL 2.0 / LGPL 2.1 / MPL 1.1
+  Russian                           LGPL
+  Serbian                           LGPL 2.1 or later / MPL 1.1 or later / GPL 2.0 or later
+  Slovak                            LGPL; GPL 2.0 / LGPL 2.1 / MPL 1.1
+  Slovenian                         LGPL / GPL
+  Spanish                           LGPL 2.1
+  Swedish                           LGPL
+  Tagalog                           LGPL (tags), GPL 2.0 or later (spelling)
+  Tamil                             GPL 3.0
+  Ukrainian                         LGPL 2.1 or later
+  GPL, LGPL: https://www.gnu.org/licenses/   MPL: https://www.mozilla.org/MPL/   CC: https://creativecommons.org/licenses/
+
 The container image (Dockerfile) adds Debian's stable-slim base image; its packages' licenses are in
 /usr/share/doc/*/copyright inside the image.
 

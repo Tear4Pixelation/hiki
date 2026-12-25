@@ -82,6 +82,9 @@ sealed interface SettingsDestination {
 
     data object Editing : SettingsDestination
 
+    /** Spelling and grammar (docs/ui-spelling.md "Settings"); only where there is a checker with languages. */
+    data object Spelling : SettingsDestination
+
     data object About : SettingsDestination
 }
 
@@ -123,12 +126,13 @@ internal val SettingsDestination.depth: Int
 /**
  * The command palette's view of Settings (ui-settings-split.md §2.5): [hasAccount] offers "Settings: Agents";
  * [workspaceHasMembers] "Workspace: Members & Groups" (or "Who has access" for a [personalWorkspace]) and "Workspace:
- * Sharing".
+ * Sharing"; [hasSpelling] "Settings: Spelling".
  */
 data class SettingsHints(
     val hasAccount: Boolean = false,
     val workspaceHasMembers: Boolean = false,
     val personalWorkspace: Boolean = false,
+    val hasSpelling: Boolean = false,
 )
 
 /** What Settings asks the app shell for ([SettingsController.shellRequest]). */

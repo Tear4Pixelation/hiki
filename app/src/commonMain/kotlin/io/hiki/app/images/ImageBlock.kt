@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -45,15 +46,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -65,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -76,7 +79,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import io.hiki.app.platform.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -87,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -99,14 +102,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.hiki.app.editor.PageEditorState
+import io.hiki.app.editor.PageEditorState.ImageInsertTarget
 import io.hiki.app.editor.drawFindHighlights
 import io.hiki.app.editor.findHighlightColors
 import io.hiki.app.editor.highlightsIn
-import io.hiki.app.editor.withCurrentMatch
-import io.hiki.app.editor.PageEditorState.ImageInsertTarget
 import io.hiki.app.editor.isPrimaryModifierPressed
+import io.hiki.app.editor.withCurrentMatch
 import io.hiki.app.export.LocalFileSaver
 import io.hiki.app.icons.DatabaseSymbols
 import io.hiki.app.icons.EditorSymbols
@@ -114,6 +118,7 @@ import io.hiki.app.icons.FontSymbols
 import io.hiki.app.icons.IdentitySymbols
 import io.hiki.app.icons.ImageSymbols
 import io.hiki.app.icons.ShareSymbols
+import io.hiki.app.platform.onPreviewKeyEvent
 import io.hiki.app.platform.primaryInputKind
 import io.hiki.app.platform.writeClipboardText
 import io.hiki.app.sidebar.InputKind
@@ -137,12 +142,12 @@ import io.hiki.core.model.BlockId
 import io.hiki.storage.SubmitResult
 import io.hiki.storage.files.ImageLoad
 import io.hiki.storage.files.UploadState
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What an image block shows (docs/images.md): the picture, or one of the placeholder boxes. */
 private sealed interface ImageContent {
@@ -275,7 +280,13 @@ internal fun ImageBlock(
         editingAlt = true
     }
 
-    fun finishAltEdit(save: Boolean) {
+    /** [startAltEdit] with the caret at [offset]; only moves the caret if the caption is being edited already. */
+    fun startAltEditAt(offset: Int) {
+        if (!editingAlt) startAltEdit()
+        altField.edit { selection = androidx.compose.ui.text.TextRange(offset.coerceIn(0, length)) }
+    }
+
+    fun finishAltEdit(save: Boolean, select: Boolean = true) {
         if (!editingAlt) return
         editingAlt = false
         if (save) {
@@ -287,7 +298,18 @@ internal fun ImageBlock(
                 notify(if (alt.isEmpty()) "Alt text removed" else "Alt text saved")
             }
         }
-        editor.selectImage(blockId)
+        if (select) editor.selectImage(blockId)
+    }
+
+    /** The caption lost the focus: the image is selected, unless another text of the page took it, which would lose it again. */
+    fun leaveAltEdit() {
+        if (!editingAlt) return
+        finishAltEdit(save = true, select = false)
+        scope.launch {
+            androidx.compose.runtime.withFrameNanos { }
+            val isInOtherText = editor.activeBlockId != null || editor.titleFocused || editor.editingCell != null || editor.editingCaption != null
+            if (isInOtherText) editor.deselectImage(blockId) else editor.selectImage(blockId)
+        }
     }
 
     fun delete(withSnackbar: Boolean, forward: Boolean = false) {
@@ -483,6 +505,20 @@ internal fun ImageBlock(
             runCatching { if (focusRequest.handle) handleFocus.requestFocus() else figureFocus.requestFocus() }
         }
         LaunchedEffect(editingAlt) { if (editingAlt) runCatching { altFocus.requestFocus() } }
+        val captionRequest = editor.captionEditRequest
+        LaunchedEffect(captionRequest) {
+            if (captionRequest?.blockId != blockId) return@LaunchedEffect
+            editor.captionEditRequest = null
+            startAltEditAt(captionRequest.offset)
+        }
+        DisposableEffect(editor, blockId, editingAlt) {
+            val caption = io.hiki.app.editor.CaptionText(blockId, altField, focus = { runCatching { altFocus.requestFocus() } })
+            if (editingAlt) editor.editingCaption = caption
+            onDispose { if (editor.editingCaption === caption) editor.editingCaption = null }
+        }
+        val captionKey = remember(blockId) { io.hiki.core.find.FindUnitKey.ImageCaption(blockId) }
+        val placedCaption = io.hiki.app.editor.spelling.rememberPlacedText(editor, captionKey)
+        val captionMarks = io.hiki.app.editor.spelling.rememberSpellMarks(editor, captionKey)
 
         // Back in the list (scrolled up to it): the picture it showed, at once. The load above runs again and brings the
         // same picture; without this the first frame had the 80 dp loading box and the page jumped when it grew.
@@ -669,8 +705,11 @@ internal fun ImageBlock(
                     editingAlt -> AltTextField(
                         field = altField,
                         focusRequester = altFocus,
+                        placed = placedCaption,
+                        marks = captionMarks,
                         width = captionWidth.dp,
                         onSave = { finishAltEdit(save = true) },
+                        onLeave = ::leaveAltEdit,
                         onCancel = { finishAltEdit(save = false) },
                     )
                     image.alt.isNotEmpty() -> Row(
@@ -680,11 +719,14 @@ internal fun ImageBlock(
                     ) {
                         // The find bar's matches in the caption (docs/ui-find-replace.md §4): offsets are the alt text's.
                         val findColors = findHighlightColors()
-                        val findRanges = editor.findBar.highlightsIn(io.hiki.core.find.FindUnitKey.ImageCaption(blockId)).map { it.raw to it.current }
+                        val findRanges = editor.findBar.highlightsIn(captionKey).map { it.raw to it.current }
                         var captionLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                         Text(
                             if (findRanges.isEmpty()) androidx.compose.ui.text.AnnotatedString(image.alt) else androidx.compose.ui.text.AnnotatedString(image.alt).withCurrentMatch(findRanges, findColors),
-                            onTextLayout = { captionLayout = it },
+                            onTextLayout = {
+                                captionLayout = it
+                                placedCaption.layout = it
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -692,11 +734,12 @@ internal fun ImageBlock(
                                 .weight(1f, fill = false)
                                 .padding(vertical = 6.dp)
                                 .then(if (selected) Modifier.clickable(onClickLabel = "Edit alt text", onClick = ::startAltEdit) else Modifier)
-                                .then(
-                                    if (findRanges.isEmpty()) Modifier else Modifier.drawBehind {
-                                        captionLayout?.let { layout -> drawFindHighlights(layout, findRanges, findColors) }
-                                    },
-                                )
+                                .onPlaced { placedCaption.coordinates = it }
+                                .drawBehind {
+                                    val layout = captionLayout ?: return@drawBehind
+                                    if (findRanges.isNotEmpty()) drawFindHighlights(layout, findRanges, findColors)
+                                    captionMarks?.draw(this, layout, emptyList()) { it }
+                                }
                                 .testTag(IMAGE_CAPTION_TAG),
                         )
                         if (selected) {
@@ -1101,12 +1144,17 @@ private fun androidx.compose.ui.graphics.Color.compositeOverSurface(surface: and
 private fun AltTextField(
     field: androidx.compose.foundation.text.input.TextFieldState,
     focusRequester: FocusRequester,
+    placed: io.hiki.app.editor.spelling.PlacedText,
+    marks: io.hiki.app.editor.spelling.SpellMarks?,
     width: Dp,
     onSave: () -> Unit,
+    onLeave: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var hadFocus by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    var layoutOf by remember { mutableStateOf<(() -> androidx.compose.ui.text.TextLayoutResult?)?>(null) }
     Row(
         Modifier
             .padding(top = 8.dp)
@@ -1122,6 +1170,11 @@ private fun AltTextField(
         BasicTextField(
             state = field,
             lineLimits = TextFieldLineLimits.SingleLine,
+            scrollState = scroll,
+            onTextLayout = { getResult ->
+                layoutOf = getResult
+                placed.layout = getResult()
+            },
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface, textAlign = TextAlign.Center),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
             modifier = Modifier
@@ -1129,7 +1182,7 @@ private fun AltTextField(
                 .padding(vertical = 8.dp)
                 .focusRequester(focusRequester)
                 .onFocusChanged { state ->
-                    if (state.isFocused) hadFocus = true else if (hadFocus) onSave()
+                    if (state.isFocused) hadFocus = true else if (hadFocus) onLeave()
                 }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1145,7 +1198,16 @@ private fun AltTextField(
                     if (field.text.isEmpty()) {
                         Text("Describe the image", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
-                    inner()
+                    // The layout is as wide as the text; a long one is scrolled.
+                    Box(
+                        Modifier.clipToBounds().drawBehind {
+                            val layout = layoutOf?.invoke() ?: return@drawBehind
+                            translate(left = -scroll.value.toFloat()) { marks?.draw(this, layout, emptyList()) { it } }
+                        },
+                    ) {
+                        Box(Modifier.matchParentSize().offset { IntOffset(-scroll.value, 0) }.onPlaced { placed.coordinates = it })
+                        inner()
+                    }
                 }
             },
         )

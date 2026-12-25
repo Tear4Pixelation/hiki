@@ -94,7 +94,7 @@ private fun linkCount(count: Int): String = if (count == 1) "1 link" else "$coun
 
 /** The search field: 48 dp, full corners, `surfaceContainerHighest`, as Settings' own search. */
 @Composable
-internal fun LinksSearchField(query: String, onQuery: (String) -> Unit, placeholder: String, testTag: String = "workspace-links-search") {
+internal fun LinksSearchField(query: String, onQuery: (String) -> Unit, placeholder: String, testTag: String = "workspace-links-search", fieldModifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -116,7 +116,7 @@ internal fun LinksSearchField(query: String, onQuery: (String) -> Unit, placehol
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
-                modifier = Modifier.fillMaxWidth().testTag("$testTag-field"),
+                modifier = fieldModifier.fillMaxWidth().testTag("$testTag-field"),
             )
         }
         if (query.isNotEmpty()) ShareIconButton(ShareSymbols.Close, "Clear", { onQuery("") })

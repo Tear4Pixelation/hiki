@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hiki spelling test</title>
+    <link rel="stylesheet" href="/page.css">
+    <script src="/trusted-types.js"></script>
+    <script type="module" src="/page.js"></script>
+</head>
+<body>
+<h1>Hiki spelling test</h1>
+<p>The worker of the web app, without the app. Download a language, press Check, then close the tab, open this page again
+    and press Check again: the second start must need no download. It also works with Wi-Fi off once "offline" below says ready.</p>
+<p id="environment"></p>
+<div id="languages" class="row"></div>
+<textarea id="text" rows="4" spellcheck="false">Ich sehe den Frau.</textarea>
+<div class="row">
+    <button id="check">Check</button>
+    <button id="many">Check 200 sentences</button>
+    <button id="both">Load German and English</button>
+    <button id="release">Release memory</button>
+</div>
+<pre id="result"></pre>
+<h2>Measurements</h2>
+<pre id="log"></pre>
+</body>
+</html>

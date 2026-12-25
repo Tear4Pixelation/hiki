@@ -17,6 +17,7 @@ import io.hiki.app.icons.CommentSymbols
 import io.hiki.app.icons.EditorSymbols
 import io.hiki.app.iterations.IterationSymbols
 import io.hiki.app.icons.ShareSymbols
+import io.hiki.app.icons.SpellingSymbols
 import io.hiki.app.presence.FacepileModel
 import io.hiki.app.presence.presenceGroups
 import io.hiki.app.presence.presenceTargets
@@ -31,6 +32,9 @@ internal class PhonePeople(val model: FacepileModel, val showMe: Boolean, val on
 /** The comments panel: how many threads are open, and opening or closing it. */
 internal class PhoneComments(val openCount: Int, val onClick: () -> Unit)
 
+/** Spelling's sheet: how many mistakes the page has, and opening it. */
+internal class PhoneSpelling(val count: Int, val onClick: () -> Unit)
+
 /** What the open page puts in the phone's ⋮; null entries aren't offered. [levelText]: "View only", "Can edit" (View as). */
 internal class PhonePageActions(
     val onShare: (() -> Unit)?,
@@ -38,6 +42,7 @@ internal class PhonePageActions(
     val comments: PhoneComments?,
     val onIterations: (() -> Unit)?,
     val people: PhonePeople?,
+    val spelling: PhoneSpelling? = null,
 )
 
 /**
@@ -57,7 +62,7 @@ internal fun PhonePageMenu(page: PhonePageActions, undoRedo: UndoRedoState) {
             Icon(EditorSymbols.MoreVert, contentDescription = "More", modifier = Modifier.size(24.dp))
         }
         HikiMenu(expanded = open, onDismissRequest = { open = false }, placement = HikiMenuPlacement.BelowEndWithGap) {
-            if (page.levelText != null || page.onShare != null || page.comments != null || page.onIterations != null) {
+            if (page.levelText != null || page.onShare != null || page.comments != null || page.onIterations != null || page.spelling != null) {
                 group {
                     if (page.levelText != null) item(text = page.levelText, leadingIcon = menuIcon(ShareSymbols.Visibility), enabled = false, onClick = {})
                     if (page.onShare != null) item(text = "Share", leadingIcon = menuIcon(ShareSymbols.PersonAdd), onClick = run(page.onShare))
@@ -67,6 +72,14 @@ internal fun PhonePageMenu(page: PhonePageActions, undoRedo: UndoRedoState) {
                             leadingIcon = menuIcon(CommentSymbols.Comment),
                             trailingText = page.comments.openCount.takeIf { it > 0 }?.toString(),
                             onClick = run(page.comments.onClick),
+                        )
+                    }
+                    if (page.spelling != null) {
+                        item(
+                            text = "Spelling",
+                            leadingIcon = menuIcon(SpellingSymbols.Spellcheck),
+                            trailingText = page.spelling.count.takeIf { it > 0 }?.toString(),
+                            onClick = run(page.spelling.onClick),
                         )
                     }
                     if (page.onIterations != null) item(text = "Iterations", leadingIcon = menuIcon(IterationSymbols.History), onClick = run(page.onIterations))

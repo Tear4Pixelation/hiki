@@ -90,6 +90,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -308,6 +309,8 @@ internal sealed interface MenuEntry {
         val checked: Boolean? = null,
         /** Extra room before the leading slot and label: the outline's H2 and H3 entries (docs/ui-outline.md). */
         val indent: Dp = 0.dp,
+        /** The most likely choice, its label in bold: the first correction (docs/ui-spelling.md). */
+        val emphasized: Boolean = false,
     ) : MenuEntry
 
     /** A submenu's state, owned by the caller; [content] is drawn in its own popup beside the item while [expanded]. */
@@ -376,10 +379,12 @@ class HikiMenuGroupScope internal constructor() {
         trailingIcon: ImageVector? = null,
         /** A trailing element drawn last, e.g. the **New** pill (ui-groups.md §5.1). */
         trailingContent: (@Composable () -> Unit)? = null,
+        /** The most likely choice: the label in bold (the first correction, ui-spelling.md). */
+        emphasized: Boolean = false,
     ) {
         entries += MenuEntry.Item(
             text, onClick, leadingIcon, trailingText, selected && !danger, enabled, supportingText, modifier, highlighted, danger = danger,
-            trailingIcon = trailingIcon, trailingContent = trailingContent,
+            trailingIcon = trailingIcon, trailingContent = trailingContent, emphasized = emphasized,
         )
     }
 
@@ -1200,6 +1205,7 @@ private fun MenuItemRow(
             Text(
                 text = item.text,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (item.emphasized) FontWeight.Bold else null,
                 color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

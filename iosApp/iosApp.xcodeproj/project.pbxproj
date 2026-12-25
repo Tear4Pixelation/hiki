@@ -75,6 +75,7 @@
 				A00000000000000000000012 /* Sources */,
 				A00000000000000000000005 /* Frameworks */,
 				A00000000000000000000013 /* Resources */,
+				A00000000000000000000015 /* Copy the spelling data */,
 			);
 			buildRules = (
 			);
@@ -140,7 +141,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/..\"\n# Gradle picks the framework to link from CONFIGURATION (Config.xcconfig).\nexport CONFIGURATION=\"$KOTLIN_CONFIGURATION\"\n./gradlew :app:embedAndSignAppleFrameworkForXcode --console=plain\n";
+			shellScript = "cd \"$SRCROOT/..\"\n# Gradle picks the framework to link from CONFIGURATION (Config.xcconfig).\nexport CONFIGURATION=\"$KOTLIN_CONFIGURATION\"\n./gradlew :app:embedAndSignAppleFrameworkForXcode :app:collectIosSpellingData --console=plain\n";
+		};
+		A00000000000000000000015 /* Copy the spelling data */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Copy the spelling data";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\n# The languages for spelling and grammar (tools/spelling/README.md). Without them the app has no spelling.\nsource=\"$SRCROOT/../app/build/spelling/collectIosSpellingData/spelling\"\ndestination=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/spelling\"\nrm -rf \"$destination\"\nif [ -d \"$source\" ]; then\n    cp -R \"$source\" \"$destination\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

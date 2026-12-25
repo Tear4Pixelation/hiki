@@ -1,9 +1,15 @@
 package io.hiki.app.ui.snackbar
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -11,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarData
@@ -29,6 +37,8 @@ import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -40,15 +50,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.hiki.app.icons.MaterialSymbols
 import io.hiki.app.ui.menu.HikiColorStyle
 import io.hiki.app.ui.menu.HikiMenuDefaults
+import kotlinx.coroutines.delay
 
 /*
  * The app's one snackbar (docs/ui-snackbar.md). User decision (VISION.md §3): snackbars look like a vibrant floating
@@ -106,7 +124,13 @@ object HikiSnackbarDefaults {
     val ButtonTouchHeight = 48.dp
     val ButtonHeight = 40.dp
     val TextButtonHorizontalPadding = 16.dp
+    val CompactTextButtonHorizontalPadding = 12.dp
     val IconSize = 24.dp
+
+    val ProgressStrokeWidth = 3.dp
+
+    /** Room for "100 %", so that nothing moves while it counts. */
+    val ProgressTextWidth = 40.dp
 
     /** At most this many lines of message; the rest is ellipsized. */
     const val MessageMaxLines = 2
@@ -153,13 +177,15 @@ const val HIKI_SNACKBAR_TAG = "hiki-snackbar"
 
 /**
  * Shows [hostState]'s snackbars as [HikiSnackbar]s at the bottom centre of the box it is placed in (align it with
- * `Alignment.BottomCenter`); above whatever [placement] reports as docked there.
+ * `Alignment.BottomCenter`); above whatever [placement] reports as docked there. [standing] shows while [hostState] has
+ * nothing to show.
  */
 @Composable
 fun HikiSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     placement: HikiSnackbarPlacement? = LocalHikiSnackbarPlacement.current,
+    standing: HikiStandingSnackbar? = null,
 ) {
     val clearance = placement?.bottomClearance ?: 0.dp
     val bottomPadding by animateDpAsState(
@@ -170,14 +196,78 @@ fun HikiSnackbarHost(
         },
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
-    SnackbarHost(
-        hostState = hostState,
+    Box(
         modifier = modifier.padding(
             start = HikiSnackbarDefaults.HorizontalMargin,
             end = HikiSnackbarDefaults.HorizontalMargin,
             bottom = bottomPadding,
         ),
-    ) { data -> HikiSnackbar(data) }
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        StandingSnackbarSlot(standing, isBusy = hostState.currentSnackbarData != null)
+        SnackbarHost(hostState) { data -> HikiSnackbar(data) }
+    }
+}
+
+/**
+ * A snackbar which stays until it is answered, outside the queue: it waits for the queue's snackbars, gives way to them
+ * and comes back, so it never pushes away an Undo (docs/ui-snackbar.md "Standing snackbar").
+ */
+@Immutable
+class HikiStandingSnackbar(
+    /** The same while only the progress changes. */
+    val key: Any,
+    val message: String,
+    val actionLabel: String,
+    val onAction: () -> Unit,
+    /** A second line under the message (a size). */
+    val detail: String? = null,
+    /** 0 to 1: a ring before the message and the percentage after it. */
+    val progress: Float? = null,
+    val secondaryActionLabel: String? = null,
+    val onSecondaryAction: () -> Unit = {},
+    /** On phones: less padding in the buttons, so that a short question fits in one line. */
+    val isCompact: Boolean = false,
+    /** Called when it is on the screen. */
+    val onShown: () -> Unit = {},
+)
+
+/** How long the queue has to be empty: between two of its snackbars nothing flashes up. */
+private const val STANDING_SETTLE_MILLIS = 300L
+
+@Composable
+private fun StandingSnackbarSlot(standing: HikiStandingSnackbar?, isBusy: Boolean) {
+    var isFree by remember { mutableStateOf(false) }
+    LaunchedEffect(isBusy) {
+        if (!isBusy) delay(STANDING_SETTLE_MILLIS)
+        isFree = !isBusy
+    }
+    val isVisible = standing != null && isFree && !isBusy
+    // What fades out is what was there.
+    var last by remember { mutableStateOf(standing) }
+    if (standing != null && last !== standing) SideEffect { last = standing }
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f),
+        exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.8f),
+    ) {
+        val shown = standing ?: last ?: return@AnimatedVisibility
+        LaunchedEffect(shown.key) { shown.onShown() }
+        HikiSnackbar(
+            message = shown.message,
+            actionLabel = shown.actionLabel,
+            onAction = { if (isVisible) shown.onAction() },
+            onDismiss = null,
+            // Not while the percentage changes: it would be read out over and over.
+            modifier = if (shown.progress == null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+            secondaryActionLabel = shown.secondaryActionLabel,
+            onSecondaryAction = { if (isVisible) shown.onSecondaryAction() },
+            detail = shown.detail,
+            progress = shown.progress,
+            buttonPadding = if (shown.isCompact) HikiSnackbarDefaults.CompactTextButtonHorizontalPadding else HikiSnackbarDefaults.TextButtonHorizontalPadding,
+        )
+    }
 }
 
 /**
@@ -214,7 +304,8 @@ fun HikiSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
 
 /**
  * The snackbar's look: a vibrant floating-toolbar pill with [message], an optional text button [actionLabel] (after an
- * optional [secondaryActionLabel]) and an optional close button ([onDismiss] non-null).
+ * optional [secondaryActionLabel]) and an optional close button ([onDismiss] non-null). [detail] is a line of its own
+ * under the message; [progress] (0 to 1) adds a ring before the message and the percentage after it.
  */
 @Composable
 fun HikiSnackbar(
@@ -226,12 +317,18 @@ fun HikiSnackbar(
     colors: HikiSnackbarColors = HikiSnackbarDefaults.colors(),
     secondaryActionLabel: String? = null,
     onSecondaryAction: () -> Unit = {},
+    detail: String? = null,
+    progress: Float? = null,
+    buttonPadding: Dp = HikiSnackbarDefaults.TextButtonHorizontalPadding,
 ) {
     val shape = RoundedCornerShape(HikiSnackbarDefaults.CornerRadius)
     val hasButton = actionLabel != null || onDismiss != null || secondaryActionLabel != null
     Row(
         modifier = modifier
             .testTag(HIKI_SNACKBAR_TAG)
+            // A click leaves the caret in the page, so that the user can go on typing; Tab still comes here.
+            .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Enter) cancelFocusChange() } }
+            .focusGroup()
             .widthIn(max = HikiSnackbarDefaults.MaxWidth)
             .heightIn(min = HikiSnackbarDefaults.Height)
             .shadow(HikiSnackbarDefaults.ShadowElevation, shape)
@@ -243,21 +340,44 @@ fun HikiSnackbar(
         horizontalArrangement = Arrangement.spacedBy(HikiSnackbarDefaults.ItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = message,
-            color = colors.content,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = HikiSnackbarDefaults.MessageMaxLines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
+        if (progress != null) {
+            CircularProgressIndicator(
+                progress = { progress },
+                color = colors.content,
+                trackColor = colors.content.copy(alpha = 0.2f),
+                strokeWidth = HikiSnackbarDefaults.ProgressStrokeWidth,
+                modifier = Modifier.padding(end = 4.dp).size(HikiSnackbarDefaults.IconSize).semantics { contentDescription = message },
+            )
+        }
+        Column(
+            Modifier
                 .weight(1f, fill = false)
                 .padding(vertical = HikiSnackbarDefaults.MessageVerticalPadding),
-        )
+        ) {
+            Text(
+                text = message,
+                color = colors.content,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = HikiSnackbarDefaults.MessageMaxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail != null) Text(detail, color = colors.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        }
+        if (progress != null) {
+            Text(
+                text = "${(progress * 100).toInt()} %",
+                color = colors.content,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = HikiSnackbarDefaults.ProgressTextWidth),
+            )
+        }
         if (secondaryActionLabel != null) {
-            SnackbarTextButton(secondaryActionLabel, colors, onSecondaryAction)
+            SnackbarTextButton(secondaryActionLabel, colors, buttonPadding, onSecondaryAction)
         }
         if (actionLabel != null) {
-            SnackbarTextButton(actionLabel, colors, onAction)
+            SnackbarTextButton(actionLabel, colors, buttonPadding, onAction)
         }
         if (onDismiss != null) {
             SnackbarCloseButton(colors, onDismiss)
@@ -267,7 +387,7 @@ fun HikiSnackbar(
 
 /** A text button (no container): Label Large in [HikiSnackbarColors.action], 40 dp pill state layer, 48 dp target. */
 @Composable
-private fun SnackbarTextButton(label: String, colors: HikiSnackbarColors, onClick: () -> Unit) {
+private fun SnackbarTextButton(label: String, colors: HikiSnackbarColors, horizontalPadding: Dp, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val stateLayerAlpha by stateLayerAlpha(interaction)
     Box(
@@ -282,7 +402,7 @@ private fun SnackbarTextButton(label: String, colors: HikiSnackbarColors, onClic
                 .height(HikiSnackbarDefaults.ButtonHeight)
                 .clip(CircleShape)
                 .background(colors.action.copy(alpha = stateLayerAlpha))
-                .padding(horizontal = HikiSnackbarDefaults.TextButtonHorizontalPadding),
+                .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.Center,
         ) {
             Text(label, color = colors.action, style = MaterialTheme.typography.labelLarge, maxLines = 1)

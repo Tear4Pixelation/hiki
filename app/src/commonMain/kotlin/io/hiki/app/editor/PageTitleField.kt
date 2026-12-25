@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -172,6 +173,8 @@ private fun PageTitleFieldContent(
     // The field has no padding, so its text layout's coordinates are the area's (the caret for Shift+F10).
     val titleLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
     val placeholderWidth = remember { floatArrayOf(0f) }
+    val placedTitle = io.hiki.app.editor.spelling.rememberPlacedText(editor, io.hiki.core.find.FindUnitKey.Title)
+    val spellMarks = io.hiki.app.editor.spelling.rememberSpellMarks(editor, io.hiki.core.find.FindUnitKey.Title)
     // The find bar's matches in the title (docs/ui-find-replace.md §4): fills behind, the current one's text in onTertiary.
     val findColors = findHighlightColors()
     val findHighlights = editor.findBar.highlightsIn(io.hiki.core.find.FindUnitKey.Title)
@@ -209,9 +212,11 @@ private fun PageTitleFieldContent(
                 .focusRequester(focusRequester)
                 .onFocusChanged { state -> editor.onTitleFocusChanged(state.isFocused) }
                 .onPreviewKeyEvent(::handleKey)
+                .onPlaced { placedTitle.coordinates = it }
                 .drawBehind {
                     val layout = titleLayout[0] ?: return@drawBehind
                     if (findHighlights.isNotEmpty()) drawFindHighlights(layout, findHighlights.map { it.raw to it.current }, findColors)
+                    spellMarks?.draw(this, layout, emptyList()) { it }
                 },
             inputTransformation = editor.titleInputTransformation,
             outputTransformation = findOutput,
@@ -221,6 +226,7 @@ private fun PageTitleFieldContent(
             onTextLayout = { getResult ->
                 getResult()?.let { layout ->
                     titleLayout[0] = layout
+                    placedTitle.layout = layout
                     editor.onTitleLayout(layout)
                     // An empty title shows "Untitled", as wide as the placeholder's text.
                     val last = (layout.lineCount - 1).coerceAtLeast(0)

@@ -302,6 +302,8 @@ private fun WebHikiApp() {
         interceptShortcutKeys { letter, isPrimaryModifierPressed, isShiftPressed, isAltPressed ->
             val shortcut = when {
                 letter == "F3" -> if (isShiftPressed) io.hiki.app.shell.ShellShortcut.FindPrevious else io.hiki.app.shell.ShellShortcut.FindNext
+                letter == "F7" -> io.hiki.app.shell.ShellShortcut.Spelling
+                letter == "Ctrl+." -> io.hiki.app.shell.ShellShortcut.SpellingCorrections
                 // ⌘H hides the app (macOS) or goes home (iPad): replace is ⌘⌥F there (docs/ui-find-replace.md §1).
                 isApple && letter == "h" && !isAltPressed -> null
                 isAltPressed && letter.length == 1 && letter[0] in "cwr" ->

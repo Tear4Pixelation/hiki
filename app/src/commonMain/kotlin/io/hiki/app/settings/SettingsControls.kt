@@ -171,13 +171,66 @@ private fun rowColors(settingId: String?): Pair<Color, Color> {
 // Rows (ui-settings.md §1 "Rows"): no leading icon; headline 16/24, supporting 14/20 that wraps; 56 dp min.
 
 @Composable
-private fun RowText(headline: String, supporting: String?, contentColor: Color, enabled: Boolean = true) {
+private fun RowText(headline: String, supporting: String?, contentColor: Color, enabled: Boolean = true, supportingIsError: Boolean = false) {
     Column(Modifier.alpha(if (enabled) 1f else 0.38f)) {
         Text(headline, style = IdentityText.headline(), color = contentColor)
         if (supporting != null) {
-            Text(supporting, style = IdentityText.supporting(), color = if (contentColor == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else contentColor)
+            Text(
+                supporting,
+                style = IdentityText.supporting(),
+                color = when {
+                    supportingIsError -> MaterialTheme.colorScheme.error
+                    contentColor == MaterialTheme.colorScheme.onSurface -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> contentColor
+                },
+            )
         }
     }
+}
+
+/**
+ * A row with [trailing] controls of its own, 8 dp apart; with [onClick] the whole row is a button. [endPadding] is 8 dp
+ * when the last control is an icon button. [below] is a line of its own at the end (phones).
+ */
+@Composable
+internal fun TrailingRow(
+    index: Int,
+    count: Int,
+    headline: String,
+    testTag: String,
+    settingId: String? = null,
+    supporting: String? = null,
+    supportingIsError: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    endPadding: Dp = 16.dp,
+    minHeight: Dp = 56.dp,
+    below: (@Composable () -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit,
+) {
+    val shape = segmentShape(index, count)
+    val (tone, content) = rowColors(settingId)
+    val row: @Composable () -> Unit = {
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .clip(shape)
+                .background(tone)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+                .padding(start = 16.dp, end = endPadding, top = 8.dp, bottom = 8.dp)
+                .testTag(testTag),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { RowText(headline, supporting, content, supportingIsError = supportingIsError) }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides if (content == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else content,
+                ) { trailing() }
+            }
+            if (below != null) Box(Modifier.align(Alignment.End).padding(top = 4.dp, end = 16.dp - endPadding)) { below() }
+        }
+    }
+    if (settingId != null) AnchorBox(settingId, shape, row) else row()
 }
 
 /** A row with a trailing M3 switch (52 × 32, check icon when on); the whole row toggles it. */
@@ -340,31 +393,47 @@ internal fun <Option> MenuRow(
         ) {
             Box(Modifier.weight(1f)) { RowText(headline, supporting, content) }
             Spacer(Modifier.width(16.dp))
-            Box {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp).padding(start = 12.dp, end = 8.dp)) {
-                    Text(
-                        valueText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("$testTag-value"),
+            MenuField(options, selected, label, onSelect, testTag, open, onOpenChange = { open = it }, valueText = valueText)
+        }
+    }
+}
+
+/** The value and arrow of a menu field with its menu; [modifier] makes it a button where the row isn't one. */
+@Composable
+internal fun <Option> MenuField(
+    options: List<Option>,
+    selected: Option,
+    label: (Option) -> String,
+    onSelect: (Option) -> Unit,
+    testTag: String,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    valueText: String = label(selected),
+) {
+    Box {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.heightIn(min = 40.dp).padding(start = 12.dp, end = 8.dp)) {
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.testTag("$testTag-value"),
+            )
+            Icon(io.hiki.app.icons.PropertySymbols.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).size(24.dp))
+        }
+        io.hiki.app.ui.menu.HikiMenu(expanded = open, onDismissRequest = { onOpenChange(false) }) {
+            group {
+                options.forEachIndexed { optionIndex, option ->
+                    item(
+                        text = label(option),
+                        selected = option == selected,
+                        onClick = {
+                            onOpenChange(false)
+                            if (option != selected) onSelect(option)
+                        },
+                        modifier = Modifier.testTag("$testTag-option-$optionIndex"),
                     )
-                    Icon(io.hiki.app.icons.PropertySymbols.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).size(24.dp))
-                }
-                io.hiki.app.ui.menu.HikiMenu(expanded = open, onDismissRequest = { open = false }) {
-                    group {
-                        options.forEachIndexed { optionIndex, option ->
-                            item(
-                                text = label(option),
-                                selected = option == selected,
-                                onClick = {
-                                    open = false
-                                    if (option != selected) onSelect(option)
-                                },
-                                modifier = Modifier.testTag("$testTag-option-$optionIndex"),
-                            )
-                        }
-                    }
                 }
             }
         }

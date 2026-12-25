@@ -108,6 +108,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
+import io.hiki.app.editor.spelling.SpellMarks
+import io.hiki.app.editor.spelling.rememberSpellMarks
 import androidx.compose.ui.text.TextRange as FieldRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -318,6 +320,9 @@ internal class TableBlockState(val blockId: BlockId) {
     /** The last cell text this state wrote for [editing] (so a block text it wrote itself does not reset the field). */
     var lastWrittenCell: String? = null
 
+    /** The edited cell's text as the editor's overlays see it ([TableCellText.entry]). */
+    var fieldEntry: EditorGeometry.Entry? = null
+
     /** RTC R4: where the cell field is (others' carets in the cell being edited are drawn on its layout). */
     var fieldCoordinates: LayoutCoordinates? = null
 
@@ -344,6 +349,12 @@ internal class CellLineGeometry {
         val source = display?.rawToDisplay(offset) ?: offset
         return (map?.toOutput(source) ?: source).coerceIn(0, layout.layoutInput.text.length)
     }
+
+    /** The raw offset in the line at [layoutOffset] of its layout. */
+    fun rawOffsetOf(layoutOffset: Int): Int {
+        val source = map?.toSource(layoutOffset) ?: layoutOffset
+        return display?.displayToRaw(source) ?: source
+    }
 }
 
 /**
@@ -357,6 +368,8 @@ internal class TableCellText(
     val entry: EditorGeometry.Entry,
     val write: (TextWithSelection) -> Unit,
     val focus: () -> Unit,
+    /** The cell's name for find and spelling; null once it is no longer edited. */
+    val key: () -> io.hiki.core.find.FindUnitKey.TableCell?,
 )
 
 /** The page's table states, one per table block. */
@@ -483,9 +496,14 @@ internal fun TableBlock(
     }
 
     // While a cell is edited, the editor's formatting commands and bar act on it (ui-tables.md "Markdown in cells").
-    val cellEntry = remember(state) { EditorGeometry.Entry(blockId) }
+    val cellEntry = remember(state) { EditorGeometry.Entry(blockId).also { state.fieldEntry = it } }
     val cellText = remember(state, editor) {
-        TableCellText(blockId, state.field, cellEntry, write = { after -> writeCell(after) }, focus = { runCatching { state.fieldFocus.requestFocus() } })
+        TableCellText(
+            blockId, state.field, cellEntry,
+            write = { after -> writeCell(after) },
+            focus = { runCatching { state.fieldFocus.requestFocus() } },
+            key = { state.editing?.let { io.hiki.core.find.FindUnitKey.TableCell(blockId, it.row, it.column) } },
+        )
     }
     val editingCell = state.editing != null
     DisposableEffect(editingCell, cellText) {
@@ -526,6 +544,12 @@ internal fun TableBlock(
     LaunchedEffect(focusRequest) {
         if (focusRequest?.blockId != blockId) return@LaunchedEffect
         editor.takeTableFocusRequest(blockId)
+        val at = focusRequest.at
+        if (at != null) {
+            startEditing(CellRef(at.row, at.column))
+            state.field.edit { selection = FieldRange(at.offset.coerceIn(0, length)) }
+            return@LaunchedEffect
+        }
         startEditing(CellRef(if (focusRequest.fromEnd) table.rowCount - 1 else 0, 0), caretAtEnd = focusRequest.fromEnd)
     }
     LaunchedEffect(state.editing) { if (state.editing != null) runCatching { state.fieldFocus.requestFocus() } }
@@ -1019,6 +1043,7 @@ internal fun TableBlock(
         )
     }
     val editedFindHighlights = cellFindHighlights()
+    val editedSpellMarks = state.editing?.let { rememberSpellMarks(editor, io.hiki.core.find.FindUnitKey.TableCell(blockId, it.row, it.column)) }
     // With rendered inline math the field's caret (as tall as its line) is hidden and a text-sized one drawn instead.
     val mathCaret = editedChipped.maths.isNotEmpty()
     var cellFieldFocused by remember(state) { mutableStateOf(false) }
@@ -1096,6 +1121,7 @@ internal fun TableBlock(
                                             if (editedFindHighlights.isNotEmpty()) {
                                                 drawFindHighlights(layout, findLayoutRanges(editedFindHighlights, cellEntry.shown.maths) { raw -> cellEntry.layoutOffsetOf(raw, layout) }, findColors)
                                             }
+                                            editedSpellMarks?.draw(this, layout, cellEntry.shown.maths) { raw -> cellEntry.layoutOffsetOf(raw, layout) }
                                             drawChips(layout, cellEntry.shown, styles.chipColors, chipIcons.page, chipIcons.broken)
                                             drawDateChips(layout, cellEntry.shown, dateColors, dateIcons)
                                             drawFileChips(layout, cellEntry.shown, fileLooks, cellPlace(blockId, cell))
@@ -1115,6 +1141,7 @@ internal fun TableBlock(
                                 val cellFind = editor.findBar.highlightsIn(io.hiki.core.find.FindUnitKey.TableCell(blockId, row, column))
                                 TableCellContent(table.cell(row, column), style, align, styles, pageTitle, cellInline, { line -> state.cellLine(cell, line) }, CellFind(cellFind, findColors),
                                     CellFiles(fileLooks, cellPlace(blockId, cell)) { link, start, anchor -> openCellFile(cell, link, start, anchor) },
+                                    rememberSpellMarks(editor, io.hiki.core.find.FindUnitKey.TableCell(blockId, row, column)),
                                 ) { line ->
                                     replace { it.withCell(row, column, TableCellLists.toggleCheckbox(it.cell(row, column), line)) }
                                 }
@@ -1314,6 +1341,7 @@ private fun TableCellContent(
     lineGeometry: (line: Int) -> CellLineGeometry,
     find: CellFind,
     files: CellFiles,
+    spellMarks: SpellMarks?,
     onToggleCheckbox: (line: Int) -> Unit,
 ) {
     if (text.isEmpty()) {
@@ -1328,6 +1356,7 @@ private fun TableCellContent(
         text.split('\n').forEachIndexed { index, line ->
             val lineFind = find.forLine(lineStart, line.length)
             val lineFiles = CellLineFiles(files, lineStart)
+            val lineMarks = spellMarks?.let { CellLineMarks(it, lineStart, lineStart + line.length) }
             lineStart += line.length + 1
             val parsed = remember(line) { InlineParser.parse(line) }
             val syntax = parsed.syntax
@@ -1343,13 +1372,14 @@ private fun TableCellContent(
                     onTextLayout = { geometry.layout = it },
                     modifier = Modifier.fillMaxWidth()
                         .onGloballyPositioned { geometry.coordinates = it }
-                        .then(if (plainRanges.isEmpty()) Modifier else Modifier.drawBehind { geometry.layout?.let { drawFindHighlights(it, plainRanges, find.colors) } }),
+                        .then(if (plainRanges.isEmpty()) Modifier else Modifier.drawBehind { geometry.layout?.let { drawFindHighlights(it, plainRanges, find.colors) } })
+                        .then(if (lineMarks == null) Modifier else Modifier.drawBehind { geometry.layout?.let { layout -> lineMarks.draw(this, layout, emptyList()) { it } } }),
                 )
                 return@forEachIndexed
             }
             val lineStyle = if (syntax.checked) style.copy(color = styles.mutedTextColor) else style
             if (!syntax.kind.isListItem) {
-                CellLineText(line, parsed, lineStyle.copy(textAlign = align), styles, pageTitle, cellInline, Modifier.fillMaxWidth(), geometry, lineFind, lineFiles)
+                CellLineText(line, parsed, lineStyle.copy(textAlign = align), styles, pageTitle, cellInline, Modifier.fillMaxWidth(), geometry, lineFind, lineFiles, lineMarks)
                 return@forEachIndexed
             }
             Row {
@@ -1367,7 +1397,7 @@ private fun TableCellContent(
                         }
                     }
                 }
-                CellLineText(line, parsed, lineStyle, styles, pageTitle, cellInline, Modifier.weight(1f, fill = false), geometry, lineFind, lineFiles)
+                CellLineText(line, parsed, lineStyle, styles, pageTitle, cellInline, Modifier.weight(1f, fill = false), geometry, lineFind, lineFiles, lineMarks)
             }
         }
     }
@@ -1385,6 +1415,12 @@ internal class CellFiles(
 
 /** [files] for the line of the cell that starts at [lineStart]. */
 private class CellLineFiles(val files: CellFiles, val lineStart: Int)
+
+/** The cell's spelling marks for its line from [lineStart] to [lineEnd]. */
+private class CellLineMarks(private val marks: SpellMarks, private val lineStart: Int, private val lineEnd: Int) {
+    fun draw(scope: DrawScope, layout: TextLayoutResult, maths: List<PlacedMath>, toLayout: (Int) -> Int) =
+        marks.draw(scope, layout, maths, lineStart, lineEnd, toLayout)
+}
 
 /** What a cell's text needs to render like a text block: rendered inline math, formula chips, opening links. */
 internal class CellInline(
@@ -1412,6 +1448,7 @@ private fun CellLineText(
     geometry: CellLineGeometry? = null,
     find: CellFind = CellFind.None,
     lineFiles: CellLineFiles? = null,
+    lineMarks: CellLineMarks? = null,
 ) {
     val fileLooks = lineFiles?.files?.looks
     val display = DisplayProjection.project(parsed, pageTitle)
@@ -1501,12 +1538,15 @@ private fun CellLineText(
                 }
             }
     }
-    val chipsModifier = if (chipped.chips.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty()) {
+    val chipsModifier = if (chipped.chips.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty() && lineMarks == null) {
         Modifier
     } else {
         Modifier.drawBehind {
             layout?.let { textLayout ->
                 if (textLayout.layoutInput.text.length == chipped.map.outputLength) drawFindHighlights(textLayout, findRanges, find.colors)
+                if (textLayout.layoutInput.text.length == chipped.map.outputLength) {
+                    lineMarks?.draw(this, textLayout, chipped.maths) { raw -> chipped.map.toOutput(display.rawToDisplay(raw)) }
+                }
                 drawChips(textLayout, chipped, styles.chipColors, cellInline.chipIcons.page, cellInline.chipIcons.broken, null)
                 if (fileLooks != null) drawFileChips(textLayout, chipped, fileLooks, lineFiles.files.place, hoveredFile, lineFiles.lineStart)
             }

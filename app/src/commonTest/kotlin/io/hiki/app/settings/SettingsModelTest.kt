@@ -268,6 +268,42 @@ class SettingsModelTest {
         assertEquals(CodeTabWidth.Two, editor.settings.value.codeTabWidth)
     }
 
+    @Test
+    fun theFormerSpellCheckValueIsTheKeyboardsNow() {
+        val storage = InMemoryKeyValueStorage(mapOf("editor.spellCheck" to "false"))
+        val editor = EditorPreferences(storage)
+        assertFalse(editor.settings.value.keyboardAutocorrect)
+        assertTrue(editor.settings.value.spellCheck, "Hiki's own checking starts on")
+        editor.setSpellCheck(false)
+        editor.setKeyboardAutocorrect(true)
+        val reloaded = EditorPreferences(storage).settings.value
+        assertFalse(reloaded.spellCheck)
+        assertTrue(reloaded.keyboardAutocorrect)
+
+        val fresh = InMemoryKeyValueStorage()
+        EditorPreferences(fresh).setSpellCheck(false)
+        assertFalse(EditorPreferences(fresh).settings.value.spellCheck, "not taken for a former value")
+        assertTrue(EditorPreferences(fresh).settings.value.keyboardAutocorrect)
+    }
+
+    @Test
+    fun spellingLanguagesArePerAccount() {
+        val storage = InMemoryKeyValueStorage()
+        val editor = EditorPreferences(storage)
+        editor.useAccount("server-1:jan")
+        assertNull(editor.settings.value.spellLanguages)
+        editor.spelling.removeLanguage("fr", shown = listOf("de", "en", "fr"))
+        assertEquals(listOf("de", "en"), editor.settings.value.spellLanguages)
+        assertEquals(setOf("fr"), editor.settings.value.removedSpellLanguages)
+        editor.setSpellVariant("en", "en-GB")
+        editor.setDetectSpellLanguages(false)
+        editor.setGrammarCheck(false)
+        val saved = editor.settings.value
+        assertEquals(saved, EditorPreferences(storage).also { it.useAccount("server-1:jan") }.settings.value)
+        editor.useAccount("server-1:mira")
+        assertEquals(EditorSettings(grammarCheck = false), editor.settings.value)
+    }
+
     // endregion
 
     // region Smart quotes and dashes
@@ -310,5 +346,28 @@ class SettingsModelTest {
         assertEquals(ShellShortcut.WorkspaceSettings, shellShortcutFor(',', isPrimaryModifierPressed = true, isShiftPressed = true, isAltPressed = false))
         assertEquals(ShellShortcut.Find, shellShortcutFor('f', isPrimaryModifierPressed = true, isShiftPressed = false, isAltPressed = false))
         assertNull(shellShortcutFor(',', isPrimaryModifierPressed = false, isShiftPressed = false, isAltPressed = false))
+    }
+
+    @Test
+    fun spellingIsAPageAndItsSettingsAreFound() {
+        val withSpelling = everything.copy(hasSpelling = true)
+        val labels = settingsAreas(withSpelling, SettingsScope.Personal).map { it.label }
+        assertEquals(labels.indexOf("Editing") + 1, labels.indexOf("Spelling"))
+        fun found(query: String) = searchSettings(query, settingsAreas(withSpelling), settingEntries(withSpelling)).groups.associate { group -> group.area.label to group.settings.map { it.label } }
+        assertEquals(mapOf("Spelling" to listOf("Grammar")), found("grammar"))
+        assertEquals(setOf("Spelling"), found("spell check").keys)
+        assertEquals(mapOf("Spelling" to listOf("Your words")), found("dictionary"))
+        assertEquals(mapOf("Spelling" to listOf("Add language")), found("add language"))
+        assertEquals(emptyMap(), found("autocorrect"), "no keyboard that corrects")
+    }
+
+    @Test
+    fun withoutACheckerOnlyTheKeyboardsAutocorrectIsLeft() {
+        val withKeyboard = everything.copy(hasKeyboardAutocorrect = true)
+        assertFalse(settingsAreas(withKeyboard).any { it.destination == SettingsDestination.Spelling })
+        assertEquals(SettingsDestination.Editing, settingEntries(withKeyboard).single { it.settingId == SettingIds.KEYBOARD_AUTOCORRECT }.destination)
+        val withBoth = withKeyboard.copy(hasSpelling = true)
+        assertEquals(SettingsDestination.Spelling, settingEntries(withBoth).single { it.settingId == SettingIds.KEYBOARD_AUTOCORRECT }.destination)
+        assertEquals(emptyList(), settingEntries(everything).filter { it.destination == SettingsDestination.Spelling || it.settingId == SettingIds.KEYBOARD_AUTOCORRECT })
     }
 }

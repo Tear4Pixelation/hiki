@@ -51,6 +51,13 @@ Unchanged from before; queue and timing are Material 3's `SnackbarHostState` / `
 - Motion: fade with `MaterialTheme.motionScheme.fastEffectsSpec()`, scale from 0.8 with `fastSpatialSpec()` (M3's host, reading the theme's motion scheme); position changes with `fastSpatialSpec()`.
 - Accessibility: polite live region, a dismiss action and the pane title (M3's host).
 
+### Standing snackbar
+
+A question or a progress that stays until it is answered (`HikiStandingSnackbar`) is outside the queue: `HikiSnackbarHost`
+shows it only while the queue has been empty for 300 ms. An Undo that comes meanwhile takes its place at once, and it
+returns afterwards. So it neither pushes a snackbar away nor makes one wait. It can have a second line (a size) under up
+to two lines of message, and a progress: a 24 dp ring before the message and the percentage after it.
+
 ## Where it is used
 
 All in `shell/AppShell.kt`:
@@ -59,6 +66,7 @@ All in `shell/AppShell.kt`:
 |---|---|---|---|
 | "“Title” moved to trash" / "… moved to trash, subpages kept" | Undo (through the undo stack, like Ctrl+Z) | — | Long |
 | "1 change couldn't be saved" / "N changes …" ([ui-sync.md](ui-sync.md)) | Show (the unsaved changes dialog) | yes | Long |
+| "Check spelling in English and German?" and its progress (web, [ui-spelling.md](ui-spelling.md)) | Not now, Download / Cancel / Later, Try again | — | standing |
 | Storage warning at start (web without persistent storage) | — | yes | Indefinite |
 | "Debug: no remote edit simulated …" (temporary) | — | — | Short |
 

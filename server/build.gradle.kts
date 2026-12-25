@@ -472,6 +472,8 @@ tasks.register<Tar>("releaseArchiveLinuxX64") {
         .getExecutable(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
     dependsOn(releaseBinary.linkTaskProvider)
     val webDirectory = releaseWebDirectory.orNull?.let(::file) ?: rootProject.file("app/build/dist/wasmJs/productionExecutable")
+    // Made by tools/spelling-web/package.mjs --out build/spelling-web, never in git.
+    val spellingDirectory = providers.gradleProperty("hiki.release.spellingDir").orNull?.let(::file) ?: rootProject.file("build/spelling-web")
     val deployConfigurator = rootProject.file("deploy/hiki-setup")
     if (releaseWebDirectory.orNull == null) dependsOn(":app:wasmJsVerifyDistribution")
     archiveFileName.set("$releaseName.tar.gz")
@@ -493,12 +495,17 @@ tasks.register<Tar>("releaseArchiveLinuxX64") {
         }
         into("web") {
             from(webDirectory) { exclude("**/*.map") }
+            // The web app's spelling engine and languages (docs/spellcheck.md "Web").
+            from(spellingDirectory) { into("spelling") }
             filePermissions { unix("rw-r--r--") }
             dirPermissions { unix("rwxr-xr-x") }
         }
     }
     doFirst {
         check(webDirectory.resolve("index.html").exists()) { "No web app in $webDirectory (index.html missing)" }
+        if (!spellingDirectory.resolve("manifest.json.br").exists()) {
+            logger.warn("No spelling files in $spellingDirectory (tools/spelling-web/package.mjs): the web app will offer no spell checking.")
+        }
     }
     // The deploy configurator also lands next to the archive: it is run in the archive's directory (docs/deploy.md).
     val configuratorBesideArchive = layout.buildDirectory.file("release/hiki-setup")

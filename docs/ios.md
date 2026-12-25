@@ -29,16 +29,25 @@ iPhone and iPad, iOS 16 and later. Bundle ID `de.gipflig.hiki` (Android's is `io
 
 ## Building
 
-On Linux, only type-checking works (linking needs Xcode):
+On Linux, only type-checking works (linking needs Xcode), and only without the spelling engine, since Gradle skips
+targets with a C library there:
 
 ```bash
-./gradlew :app:compileKotlinIosArm64
+./gradlew :app:compileKotlinIosArm64 -Phiki.spelling.directory=/none
 ```
 
 On a Mac: open `iosApp/iosApp.xcodeproj` (Xcode 16 or later, JDK 21) and run it.
 
 On GitHub: every push to `main` builds the app unsigned. Run by hand with "Start it in simulators", the workflow also
 starts it in an iPhone and an iPad simulator; the screenshots and logs are the run's `simulator` artifact.
+
+### Spelling
+
+The engine is a static library linked into the framework, and the languages are files in the app's `spelling` folder,
+copied by the build phase "Copy the spelling data". Both come from `<hiki.spelling.directory>/<version>`
+([tools/spelling](../tools/spelling/README.md)); Gradle checks their sums. Without that directory, the app builds without
+spelling. On GitHub's Macs the workflow downloads it with `tools/spelling/download.py` and sets `hiki.spelling.directory` and
+`hiki.spelling.required=true` in `~/.gradle/gradle.properties`.
 
 ## TestFlight
 

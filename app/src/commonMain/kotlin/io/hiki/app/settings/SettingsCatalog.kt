@@ -5,6 +5,7 @@ import io.hiki.app.icons.DatabaseSymbols
 import io.hiki.app.icons.IdentitySymbols
 import io.hiki.app.icons.MaterialSymbols
 import io.hiki.app.icons.PropertySymbols
+import io.hiki.app.icons.SpellingSymbols
 
 // What Settings and Workspace settings have, for their sidebars and "Search settings" (ui-settings.md §2, §3;
 // ui-settings-split.md §2): the areas in their groups, and every setting with the words it is found by. Only what
@@ -42,6 +43,10 @@ internal data class SettingsAvailability(
     val isWeb: Boolean = false,
     /** A workspace Admin or a server admin: Storage on General (ui-storage.md, §2.3). */
     val seesStorage: Boolean = false,
+    /** Hiki's own spelling and grammar checking is here: the Spelling page. */
+    val hasSpelling: Boolean = false,
+    /** The keyboard corrects (Android, iOS): a switch on Spelling, or on Editing without [hasSpelling]. */
+    val hasKeyboardAutocorrect: Boolean = false,
 ) {
     val hasServer: Boolean get() = serverName != null
 }
@@ -80,7 +85,6 @@ internal object SettingIds {
     const val ANIMATIONS = "appearance.animations"
     const val PAGE_WIDTH = "editing.pageWidth"
     const val SMART_QUOTES = "editing.smartQuotes"
-    const val SPELL_CHECK = "editing.spellCheck"
     const val INLINE_MENUS = "editing.inlineMenus"
     const val AUTO_PAIR = "editing.autoPair"
     const val DATE_FORMAT = "editing.dateFormat"
@@ -88,6 +92,13 @@ internal object SettingIds {
     const val TAB_WIDTH = "editing.tabWidth"
     const val CODE_LIGATURES = "editing.codeLigatures"
     const val INLINE_COMMENTS = "editing.inlineComments"
+    const val SPELLING_LINK = "editing.spelling"
+    const val SPELL_CHECK = "spelling.spelling"
+    const val GRAMMAR_CHECK = "spelling.grammar"
+    const val KEYBOARD_AUTOCORRECT = "spelling.keyboardAutocorrect"
+    const val ADD_SPELL_LANGUAGE = "spelling.addLanguage"
+    const val DETECT_SPELL_LANGUAGES = "spelling.detectLanguages"
+    const val SPELL_WORDS = "spelling.words"
     const val SHOW_PRESENCE = "account.showPresence"
     const val SERVER_IDENTITY = "server.identity"
     const val SERVER_VERSION = "server.version"
@@ -176,7 +187,10 @@ private fun personalAreas(availability: SettingsAvailability): List<SettingsArea
         }
     }
     add(SettingsArea(SettingsDestination.Appearance, "Appearance", MaterialSymbols.Palette, SettingsGroups.PREFERENCES, listOf("theme", "dark", "colours", "colors", "font", "text size", "interface scale", "zoom"), "settings-area-appearance"))
-    add(SettingsArea(SettingsDestination.Editing, "Editing", PropertySymbols.EditNote, SettingsGroups.PREFERENCES, listOf("editor", "typing", "quotes", "code", "dates", "spelling", "comments"), "settings-area-editing"))
+    add(SettingsArea(SettingsDestination.Editing, "Editing", PropertySymbols.EditNote, SettingsGroups.PREFERENCES, listOf("editor", "typing", "quotes", "code", "dates", "comments"), "settings-area-editing"))
+    if (availability.hasSpelling) {
+        add(SettingsArea(SettingsDestination.Spelling, "Spelling", SpellingSymbols.Spellcheck, SettingsGroups.PREFERENCES, listOf("spell check", "grammar", "languages", "dictionary"), "settings-area-spelling"))
+    }
     val deviceGroup = if (availability.isWeb) SettingsGroups.APP else SettingsGroups.THIS_DEVICE
     if (availability.hasServerList) {
         add(SettingsArea(SettingsDestination.ServersAndAccounts, "Servers and accounts", IdentitySymbols.SwitchAccount, deviceGroup, listOf("sync", "add server", "sign in", "accounts"), "settings-area-servers"))
@@ -224,8 +238,21 @@ internal fun settingEntries(availability: SettingsAvailability): List<SettingEnt
     add(SettingEntry(SettingIds.CODE_LIGATURES, "Ligatures", editing, listOf("font", "arrows", "code blocks", "monospace")))
     add(SettingEntry(SettingIds.DATE_FORMAT, "Date format", editing, listOf("dates", "calendar", "locale", "iso", "day month year")))
     add(SettingEntry(SettingIds.TIME_FORMAT, "Time format", editing, listOf("clock", "24-hour", "12-hour", "am pm", "times")))
-    add(SettingEntry(SettingIds.SPELL_CHECK, "Check spelling", editing, listOf("spell check", "spelling", "autocorrect", "keyboard", "suggestions")))
     add(SettingEntry(SettingIds.INLINE_COMMENTS, "Inline comments", editing, listOf("comments", "margin", "icons only", "beside the text")))
+
+    val spelling = if (availability.hasSpelling) SettingsDestination.Spelling else editing
+    if (availability.hasSpelling) {
+        add(SettingEntry(SettingIds.SPELL_CHECK, "Spelling", spelling, listOf("spell check", "mistakes", "typos", "proofread")))
+        add(SettingEntry(SettingIds.GRAMMAR_CHECK, "Grammar", spelling, listOf("mistakes", "proofread", "sentences")))
+    }
+    if (availability.hasKeyboardAutocorrect) {
+        add(SettingEntry(SettingIds.KEYBOARD_AUTOCORRECT, "Keyboard autocorrect", spelling, listOf("spelling", "suggestions", "corrections", "auto-correct")))
+    }
+    if (availability.hasSpelling) {
+        add(SettingEntry(SettingIds.ADD_SPELL_LANGUAGE, "Add language", spelling, listOf("languages", "spell check", "download", "variant", "british", "american")))
+        add(SettingEntry(SettingIds.DETECT_SPELL_LANGUAGES, "Detect new languages", spelling, listOf("automatic", "spell check")))
+        add(SettingEntry(SettingIds.SPELL_WORDS, "Your words", spelling, listOf("dictionary", "add word", "names", "ignore")))
+    }
 
     val serverName = availability.serverName
     if (serverName != null) {

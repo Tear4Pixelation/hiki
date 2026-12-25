@@ -146,6 +146,8 @@ fun HikiApp(
      * entry while the next one opens; null: none (a single workspace, previews).
      */
     switchMotion: io.hiki.app.shell.WorkspaceSwitchMotion? = null,
+    /** The spelling engine; by default the platform's, and none without [preferences] (previews and tests). */
+    spellEngine: () -> io.hiki.app.spelling.SpellEngine? = { if (preferences == null) null else io.hiki.app.spelling.createSpellEngine() },
 ) {
     // Previews and tests (no platform store) keep today's look: the Classic font theme.
     val devicePreferences = preferences ?: remember { DevicePreferences(InMemoryKeyValueStorage(mapOf(io.hiki.app.settings.PreferenceKeys.FONT_THEME to io.hiki.app.fonts.FontRegistry.CLASSIC))) }
@@ -183,6 +185,9 @@ fun HikiApp(
         androidx.compose.runtime.LaunchedEffect(themeAccount, identity?.status) { fontThemes.useAccount(themeAccount) }
     }
     val fontTheme by fontThemes.current.collectAsState()
+    // Spelling (docs/ui-spelling.md): one for the app, whatever workspace is open.
+    val spellingScope = rememberCoroutineScope()
+    val spellChecking = remember(devicePreferences) { spellEngine()?.let { engine -> devicePreferences.spellChecking(engine, spellingScope) } }
     HikiTheme(darkTheme = darkTheme, dynamicColor = dynamicColor, interfaceScale = interfaceScale, fontTheme = fontTheme) {
         val controller = remember { SettingsController() }
         // The font theme's dialogs (ui-settings.md §2.1.1), over everything, Settings included.
@@ -243,6 +248,7 @@ fun HikiApp(
             io.hiki.app.fonts.LocalFontThemeBackend provides fontThemes,
             io.hiki.app.fonts.LocalFontThemeDialogs provides fontThemeDialogs,
             io.hiki.app.shell.LocalWorkspaceSwitchMotion provides switchMotion,
+            io.hiki.app.spelling.LocalSpellChecking provides spellChecking,
         ) {
             switchMotion?.Bind(reducedMotion)
             // Focus rings show for keyboard focus only (focus-visible), app-wide.

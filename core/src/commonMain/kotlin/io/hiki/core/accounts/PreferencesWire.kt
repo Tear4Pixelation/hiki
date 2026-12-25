@@ -55,7 +55,7 @@ object AccountPreferences {
 
     /**
      * The allowlist. §8.2 proposed the prefixes `editor.*`, `code.*` and `format.*`; only the keys Editing has today are
-     * listed (spell check stays per device), so nothing else can be stored. A new key needs a server update.
+     * listed (what the spell checker learned is in [SpellingAccountData]), so nothing else can be stored. A new key needs a server update.
      */
     val ALLOWED_KEYS: Set<String> = setOf(
         FONT_THEME, FONT_CHOSEN,

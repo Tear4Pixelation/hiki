@@ -28,6 +28,8 @@ import io.hiki.app.settings.SettingsDestination
 import io.hiki.app.settings.SettingsDialog
 import io.hiki.app.settings.SettingsHost
 import io.hiki.app.sidebar.SidebarIdentity
+import io.hiki.app.spelling.SpellingSync
+import io.hiki.app.spelling.spellingRemote
 import io.hiki.app.sync.SyncDetails
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,9 +137,18 @@ fun AccountsRoot(
     // Settings is a dialog over whatever shows (ui-settings.md); the app root owns it (LocalSettingsHost).
     val settingsHost = LocalSettingsHost.current ?: remember { SettingsHost(SettingsController(), DevicePreferences(InMemoryKeyValueStorage()), sidebar = null, shortcuts = null) }
     val settings = settingsHost.controller
-    // Editing settings are per account (ui-settings.md §8.1; TEMPORARY local until /api/v1/me/preferences).
+    // Editing settings are per account (ui-settings.md §8.1; TEMPORARY local, except the spell checker's).
     val editorAccount = identityState?.user?.let { user -> "${identityState?.serverKey}:${user.username}" }
+    val spellChecking = io.hiki.app.spelling.LocalSpellChecking.current
     LaunchedEffect(editorAccount) { settingsHost.preferences.editor.useAccount(editorAccount) }
+    // The words, rules and languages of the spell checker are the account's on its server (ui-settings.md §8.2a).
+    if (spellChecking != null) {
+        val spellingSync = remember(backend, settingsHost.preferences) { SpellingSync(settingsHost.preferences.editor.spelling, backend.spellingRemote(), scope) }
+        // Again on a status change (back online, signed in again), like the font theme.
+        LaunchedEffect(spellingSync, editorAccount, identityState?.accountKey, identityState?.status) {
+            spellingSync.useAccount(editorAccount, identityState?.accountKey)
+        }
+    }
     /** The server whose sign-in card shows; kept through "You're signed in" until Done. */
     var cardServerKey by remember { mutableStateOf<String?>(null) }
     var cardStarted by remember { mutableStateOf(false) }

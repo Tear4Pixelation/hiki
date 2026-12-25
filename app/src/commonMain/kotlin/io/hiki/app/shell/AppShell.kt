@@ -722,6 +722,8 @@ fun AppShell(
     val paletteState = remember { CommandPaletteState() }
     // The open page's outline (docs/ui-outline.md): its page registers it; the top bar, the phone title and Ctrl+Shift+O open it.
     val outlineHost = remember { io.hiki.app.outline.PageOutlineHost() }
+    // The open page's spelling: its page registers it; the top bar, F7, the palette and the phone's ⋮ open the sidebar.
+    val shellSpelling = remember { ShellSpelling() }
     fun openOutline() {
         if (outlineHost.toggle()) return
         coroutineScope.launch {
@@ -959,6 +961,13 @@ fun AppShell(
             openOutline()
             return true
         }
+        if (shortcut == ShellShortcut.Spelling || shortcut == ShellShortcut.SpellingCorrections) {
+            if (showsTypes || inbox?.let { it.isOpen && it.isExpanded } == true) return false
+            if (shortcut == ShellShortcut.Spelling) return shellSpelling.toggle()
+            val spelling = shellSpelling.current?.takeIf { it.isAvailableNow() } ?: return false
+            spelling.requestCorrections()
+            return true
+        }
         if (shortcut == ShellShortcut.SaveIteration || shortcut == ShellShortcut.Iterations) {
             // docs/ui-iterations.md §1: Ctrl+Alt+S (⌥⌘S) Save iteration…, Ctrl+Alt+H (⌥⌘H) the panel; pages only.
             val controller = iterations ?: return false
@@ -986,7 +995,7 @@ fun AppShell(
             ShellShortcut.NavigateBack -> return navigateBack()
             ShellShortcut.NavigateForward -> return navigateForward()
             ShellShortcut.Search, ShellShortcut.Share, ShellShortcut.CommandPalette, ShellShortcut.Export, ShellShortcut.Outline,
-            ShellShortcut.SaveIteration, ShellShortcut.Iterations -> Unit
+            ShellShortcut.SaveIteration, ShellShortcut.Iterations, ShellShortcut.Spelling, ShellShortcut.SpellingCorrections -> Unit
             ShellShortcut.Settings, ShellShortcut.WorkspaceSettings, ShellShortcut.Find, ShellShortcut.Replace, ShellShortcut.FindNext, ShellShortcut.FindPrevious,
             ShellShortcut.FindMatchCase, ShellShortcut.FindWholeWord, ShellShortcut.FindRegex,
             -> return false
@@ -1166,6 +1175,10 @@ fun AppShell(
     val shareAndSync: @Composable () -> Unit = {
         val view = viewAs
         val pageId = currentPageId
+        // Spelling (docs/ui-spelling.md): the first one, so that a growing number moves none of the others.
+        if (pageId != null && !showsTypes) {
+            SpellingTopBarButton(shellSpelling, keepsPlace = isOpeningPlaceholder || switchMotion?.isSwitching == true)
+        }
         // Presence before Share (ui-presence.md, alternative A); View as keeps it the user's own (ui-share.md §1.8).
         if (pageId != null && !showsTypes) {
             io.hiki.app.presence.PresenceFacepile(
@@ -1228,6 +1241,11 @@ fun AppShell(
                     null
                 } else {
                     io.hiki.app.presence.facepileModel(presenceViewers, compact = true, showMe)?.let { model -> PhonePeople(model, showMe, changeShowMe) }
+                },
+                spelling = if (pageId == null) {
+                    null
+                } else {
+                    shellSpelling.available()?.let { spelling -> PhoneSpelling(spelling.session.pageIssues.collectAsState().value.size) { shellSpelling.toggle() } }
                 },
             ),
             undoRedo = undoRedo,
@@ -1492,6 +1510,10 @@ fun AppShell(
             if (outlineHost.isShown && inbox?.let { it.isOpen && it.isExpanded } != true) {
                 add(PaletteCommand("page.outline", CommandScope.Page, "Outline", io.hiki.app.icons.MaterialSymbols.TocSize24, commandShortcutLabel("O", isApple, shift = true), listOf("headings", "table of contents", "toc", "sections", "jump")) { outlineHost.open() })
             }
+            // docs/ui-spelling.md: only while the page is checked.
+            if (shellSpelling.available() != null) {
+                add(PaletteCommand("page.spelling", CommandScope.Page, "Spelling", io.hiki.app.icons.SpellingSymbols.Spellcheck, "F7", listOf("spellcheck", "grammar", "mistakes", "corrections", "typos")) { shellSpelling.toggle() })
+            }
             if (canEditPage) {
                 add(PaletteCommand("page.trash", CommandScope.Page, "Move to trash", io.hiki.app.icons.MaterialSymbols.Delete, keywords = listOf("delete", "remove")) { host.requestDelete(pageId) })
             }
@@ -1548,8 +1570,11 @@ fun AppShell(
             add(PaletteCommand("settings.open", CommandScope.Settings, "Open", io.hiki.app.icons.DatabaseSymbols.Settings, commandShortcutLabel(",", isApple), listOf("preferences", "options", "theme")) { settingsController.open(io.hiki.app.settings.SettingsScope.Personal) })
             add(PaletteCommand("settings.account", CommandScope.Settings, "Account", io.hiki.app.icons.IdentitySymbols.Person, keywords = listOf("profile", "password", "security", "devices", "privacy", "sign out")) { settingsController.open(io.hiki.app.settings.SettingsDestination.Server) })
             add(PaletteCommand("settings.appearance", CommandScope.Settings, "Appearance", io.hiki.app.icons.MaterialSymbols.Palette, keywords = listOf("theme", "dark", "colours", "colors", "text size", "font")) { settingsController.open(io.hiki.app.settings.SettingsDestination.Appearance) })
-            add(PaletteCommand("settings.editing", CommandScope.Settings, "Editing", io.hiki.app.icons.PropertySymbols.EditNote, keywords = listOf("typing", "quotes", "code", "dates", "spelling", "comments")) { settingsController.open(io.hiki.app.settings.SettingsDestination.Editing) })
+            add(PaletteCommand("settings.editing", CommandScope.Settings, "Editing", io.hiki.app.icons.PropertySymbols.EditNote, keywords = listOf("typing", "quotes", "code", "dates", "comments")) { settingsController.open(io.hiki.app.settings.SettingsDestination.Editing) })
             val hints = settingsController.hints
+            if (hints.hasSpelling) {
+                add(PaletteCommand("settings.spelling", CommandScope.Settings, "Spelling", io.hiki.app.icons.SpellingSymbols.Spellcheck, keywords = listOf("spell check", "grammar", "languages", "dictionary")) { settingsController.open(io.hiki.app.settings.SettingsDestination.Spelling) })
+            }
             if (hints.hasAccount) {
                 add(PaletteCommand("settings.agents", CommandScope.Settings, "Agents", io.hiki.app.icons.FontSymbols.SmartToy, keywords = listOf("mcp", "ai", "keys", "bot")) { settingsController.open(io.hiki.app.settings.SettingsDestination.AccountAgents) })
             }
@@ -1646,13 +1671,25 @@ fun AppShell(
                 SideEffect {
                     iterations.snackbars = snackbars
                     iterations.openPage = { pageId -> actions.open(PageId(pageId.value)) }
-                    iterations.onPanelOpened = { shellComments.panelOpen = false }
+                    iterations.onPanelOpened = {
+                        shellComments.panelOpen = false
+                        shellSpelling.close(returnFocus = false)
+                    }
                 }
                 LaunchedEffect(shellComments.panelOpen) { if (shellComments.panelOpen) iterations.leavePanel() }
             }
+            // Spelling's sidebar is one of them too.
+            LaunchedEffect(shellComments.panelOpen) { if (shellComments.panelOpen) shellSpelling.close(returnFocus = false) }
+            LaunchedEffect(shellSpelling.panelOpen) {
+                if (!shellSpelling.panelOpen) return@LaunchedEffect
+                shellComments.panelOpen = false
+                iterations?.leavePanel()
+            }
+            SideEffect { shellSpelling.openSettings = settingsHost?.let { host -> { host.controller.open(io.hiki.app.settings.SettingsDestination.Spelling) } } }
             CompositionLocalProvider(
                 io.hiki.app.comments.LocalShellComments provides shellComments,
                 io.hiki.app.iterations.LocalShellIterations provides iterations,
+                LocalShellSpelling provides shellSpelling,
                 LocalHikiSnackbarPlacement provides snackbarPlacement,
                 io.hiki.app.presence.LocalPageCarets provides pageCarets,
                 LocalHikiSnackbars provides snackbars,
@@ -1680,11 +1717,11 @@ fun AppShell(
                     if (iterations != null) SideEffect { iterations.phone = compact }
                     if (compact) {
                         CompactShell(contentState, actions, host, currentTitle, syncButton, phonePageMenu, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, outlineHost = outlineHost)
-                        HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+                        HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter), standing = io.hiki.app.spelling.spellDownloadSnackbar(compact = true))
                     } else {
                         // The snackbar sits at the bottom of the content area.
                         WideShell(contentState, shownTree, actions, settings, host, breadcrumbs, undoRedo, shareAndSync, shownPageContent, sidebarInteraction, typesHeader, sidebarIdentity, multiselect, inbox, floatingInbox = maxWidth < io.hiki.app.inbox.InboxMetrics.FloatingBelowWidth, outlineHost = outlineHost) {
-                            HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+                            HikiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter), standing = io.hiki.app.spelling.spellDownloadSnackbar(compact = false))
                         }
                     }
                 }

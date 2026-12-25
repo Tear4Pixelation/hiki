@@ -53,7 +53,7 @@ page guests); *Server admin*, *Org Owner/Admin* as in accounts.md.
 | 9 | Smart quotes and dashes | Editing → Typing | Account | **Account** | Me | Me |
 | 10 | Close brackets and quotes | Editing → Typing | Account | **Account** | Me | Me |
 | 11 | Slash and link menus | Editing → Typing | Account | **Account** | Me | Me |
-| 12 | Check spelling | Editing → Typing | Device | **Device** (platform dictionaries) | Anyone | Anyone |
+| 12 | Spelling, Grammar, Keyboard autocorrect (languages, words, rules: Account) | Spelling, its own page ([ui-spelling.md](ui-spelling.md)) | Device | **Device** | Anyone | Anyone |
 | 13 | Tab width | Editing → Code blocks | Account | **Account** | Me | Me |
 | 14 | Ligatures | Editing → Code blocks | Account | **Account** | Me | Me |
 | 15 | Date format | Editing → Dates and times | Account | **Account** | Me | Me |

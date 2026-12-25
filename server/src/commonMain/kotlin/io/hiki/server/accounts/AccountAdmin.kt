@@ -283,6 +283,7 @@ class AccountAdmin internal constructor(private val accounts: Accounts) {
             execute("DELETE FROM credentials WHERE user_id = ?", userId.value)
             execute("UPDATE one_time_links SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL", now.millis(), userId.value)
             execute("UPDATE users SET status = ?, server_role = ?, remove_after = NULL WHERE id = ?", UserStatus.Deleted.name, ServerRole.User.name, userId.value)
+            with(accounts.spelling) { deleteSpelling(userId) }
             if (eraseName) execute("UPDATE users SET display_name = ? WHERE id = ?", ShownNames.ERASED_NAME, userId.value)
             // M9.8 / Q7: OAuth connections and keys end with the account (the agents go below).
             with(accounts.oauth) { revokeConnectionsOfOwner(userId, actor, now) }

@@ -1,0 +1,4 @@
+# The engine for iOS (app/src/iosSpelling). app/build.gradle.kts adds the directories of the header and the library.
+headers = nlprule.h
+headerFilter = nlprule.h
+package = io.hiki.app.spelling.nlprule

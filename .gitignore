@@ -16,3 +16,5 @@ settings-gradle.lockfile
 
 # Xcode
 xcuserdata/
+# Left by Java tools that attach to a running JVM
+.attach_pid*

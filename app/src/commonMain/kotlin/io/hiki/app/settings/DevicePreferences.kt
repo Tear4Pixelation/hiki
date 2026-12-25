@@ -153,8 +153,12 @@ class DevicePreferences(
     /** The one custom font theme, or null before one was made (kept while a preset is applied). */
     val customFontTheme: StateFlow<io.hiki.app.fonts.FontSelection?> = mutableCustomFontTheme.asStateFlow()
 
-    /** Settings → Editing, in the same storage (per account, TEMPORARY local; see [EditorPreferences]). */
+    /** Settings → Editing, in the same storage (per account; see [EditorPreferences]). */
     val editor: EditorPreferences = EditorPreferences(storage)
+
+    /** Spelling and grammar checking with [engine], its settings and words in the same storage; [scope] is the app's. */
+    fun spellChecking(engine: io.hiki.app.spelling.SpellEngine, scope: kotlinx.coroutines.CoroutineScope): io.hiki.app.spelling.SpellChecking =
+        io.hiki.app.spelling.SpellChecking(engine, editor, storage, scope)
 
     /** The Export dialog's last used format and options. */
     val export: ExportPreferences = ExportPreferences(storage)

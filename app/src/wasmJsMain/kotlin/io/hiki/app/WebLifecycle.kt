@@ -79,6 +79,16 @@ internal fun checkForNewBuild(): Unit = js("{ if (typeof window.hikiCheckForUpda
 internal fun interceptShortcutKeys(handle: (String, Boolean, Boolean, Boolean) -> Boolean): Unit = js(
     """window.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
+        // F7: the Spelling sidebar (else Firefox's caret browsing). Ctrl+. on every system: the corrections.
+        const isSpellingKey = event.key === 'F7' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+        const isCorrectionsKey = event.key === '.' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+        if (isSpellingKey || isCorrectionsKey) {
+            if (handle(isSpellingKey ? 'F7' : 'Ctrl+.', isCorrectionsKey, false, false)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+            return;
+        }
         // F3 / Shift+F3: the find bar's next / previous match while it is open (else the browser's find next).
         if (event.key === 'F3' && !event.ctrlKey && !event.metaKey && !event.altKey) {
             if (handle('F3', false, event.shiftKey, false)) {

@@ -121,6 +121,7 @@ import io.hiki.app.identity.paneTone
 import io.hiki.app.platform.primaryInputKind
 import io.hiki.app.properties.LocalReducedMotion
 import io.hiki.app.shell.ShellShortcut
+import io.hiki.app.spelling.currentSpellChecking
 import io.hiki.app.sidebar.InputKind
 import io.hiki.app.theme.appTitle
 import io.hiki.app.theme.appTitleSmall
@@ -192,6 +193,7 @@ fun SettingsDialog(
         hasAccount = hostedAccount,
         workspaceHasMembers = hostedAccount && workspaceServer.signedOut == null && workspaceIdentity?.workspace?.id != null,
         personalWorkspace = workspaceIdentity != null && workspaceIdentity.organizationName == null,
+        hasSpelling = currentSpellChecking() != null,
     )
     androidx.compose.runtime.SideEffect {
         controller.workspaceSettingsAvailable = hasWorkspaceSettings
@@ -546,6 +548,8 @@ private fun SettingsSurface(
         hasWorkspaceSettings = backend != null && identity != null && hasWorkspaceSettings,
         isWeb = isWeb,
         seesStorage = account?.isServerAdmin == true || workspaceEntry?.role == "admin",
+        hasSpelling = currentSpellChecking() != null,
+        hasKeyboardAutocorrect = supportsAutocorrect(),
     )
     // A Workspace settings that no longer exists here (a page guest's workspace, none open) shows your Settings.
     val scope = if (controller.scope == SettingsScope.Workspace && !availability.hasWorkspaceSettings) SettingsScope.Personal else controller.scope
@@ -630,6 +634,7 @@ private fun SettingsSurface(
                 ShellShortcut.Undo, ShellShortcut.Redo, ShellShortcut.Replace, ShellShortcut.FindNext, ShellShortcut.FindPrevious,
                 ShellShortcut.FindMatchCase, ShellShortcut.FindWholeWord, ShellShortcut.FindRegex,
                 -> false
+                ShellShortcut.Spelling, ShellShortcut.SpellingCorrections -> true
                 ShellShortcut.Search, ShellShortcut.SimulateRemoteEdit, ShellShortcut.Share, ShellShortcut.CommandPalette, ShellShortcut.Export,
                 ShellShortcut.NavigateBack, ShellShortcut.NavigateForward, ShellShortcut.Outline, ShellShortcut.SaveIteration, ShellShortcut.Iterations -> true
                 // Never reach the overlay: ShellShortcuts sends them to the app root first.
@@ -839,6 +844,7 @@ private fun phonePageTitle(destination: SettingsDestination, availability: Setti
     is SettingsDestination.ServerDetail -> "Server"
     SettingsDestination.Appearance -> "Appearance"
     SettingsDestination.Editing -> "Editing"
+    SettingsDestination.Spelling -> "Spelling"
     SettingsDestination.About -> "About Hiki"
 }
 
@@ -942,7 +948,8 @@ private fun SettingsPageContent(
     when (destination) {
         SettingsDestination.Appearance -> AppearancePage(host.preferences, menuColors, compact)
         // Inline comments (#18) is the device's preference, the same as the comments sidebar's ⋮ menu.
-        SettingsDestination.Editing -> EditingPage(host.preferences.editor, compact, inlineComments = host.preferences)
+        SettingsDestination.Editing -> EditingPage(host.preferences.editor, compact, inlineComments = host.preferences, onOpenSpelling = { controller.navigate(SettingsDestination.Spelling) })
+        SettingsDestination.Spelling -> currentSpellChecking()?.let { SpellingPage(it, host.preferences.editor, compact) }
         SettingsDestination.About -> AboutPage(compact)
         SettingsDestination.WorkspaceGeneral -> if (backend != null) WorkspaceGeneralPage(backend, platform, compact)
         SettingsDestination.WorkspaceSharing -> if (backend != null) io.hiki.app.identity.WorkspaceSharingPage(backend, compact)

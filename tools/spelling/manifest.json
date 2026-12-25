@@ -1,0 +1,767 @@
+{
+  "format": 1,
+  "version": "785c4848968e",
+  "source": {
+    "repository": "https://github.com/Tear4Pixelation/nlprule",
+    "commit": "1ad89f4b951f2bd44b717df6fdf75d1d958a3f69"
+  },
+  "engine": {
+    "web": {
+      "file": "engine/web/nlprule_ffi.wasm",
+      "bytes": 5343995,
+      "sha256": "7f2586a7cef88e686048c0ffb12c621366a4eec5630ef4c9c7148fe31e58ce76",
+      "brotli": {
+        "file": "engine/web/nlprule_ffi.wasm.br",
+        "bytes": 1199940,
+        "sha256": "068ab3c162824d9ec5737c0001db4afce9452075ff52fce72bb74e1bc1b2412b"
+      }
+    },
+    "linux-x86_64": {
+      "file": "engine/linux-x86_64/libhiki_spelling.so",
+      "bytes": 5435040,
+      "sha256": "ca2a21071f87e313399e0404085be617468683c8b430be4154bf0043b8db9395"
+    },
+    "android-arm64-v8a": {
+      "file": "engine/android/arm64-v8a/libhiki_spelling.so",
+      "bytes": 4761528,
+      "sha256": "781aee9bf9a635cf98918a3758c0a7f25ad231135dc225521113911be9270f92"
+    },
+    "android-armeabi-v7a": {
+      "file": "engine/android/armeabi-v7a/libhiki_spelling.so",
+      "bytes": 3754476,
+      "sha256": "1fa69ded73e248356554a4e460bca608aac02308594cad52b0a71612d8ef4450"
+    },
+    "android-x86_64": {
+      "file": "engine/android/x86_64/libhiki_spelling.so",
+      "bytes": 5331344,
+      "sha256": "d3ca1fbc429ef1de6df5e3aaef7773513cf277d8b9b2c2ed6515057ff6a2334e"
+    },
+    "ios-arm64": {
+      "file": "engine/ios/iosArm64/libnlprule_ffi.a",
+      "bytes": 14058856,
+      "sha256": "6fcf96b74a993327ddab5e8fe2ed2c44570730ba02633b782a516fcb368f18fc"
+    },
+    "ios-simulator-arm64": {
+      "file": "engine/ios/iosSimulatorArm64/libnlprule_ffi.a",
+      "bytes": 14045840,
+      "sha256": "7282c79a8d9d1db1c5098b414bc7767ae646c644ae88ad285d7d4eb3d3c31c3e"
+    }
+  },
+  "languages": [
+    {
+      "code": "ar",
+      "name": "العربية",
+      "englishName": "Arabic",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ar_tokenizer.bin",
+        "bytes": 2075786,
+        "sha256": "749ea07be4ae3f8863be44f15a89644f577d33e32545652370c007c32bddf2bd",
+        "brotli": {
+          "file": "languages/ar_tokenizer.bin.br",
+          "bytes": 334908,
+          "sha256": "4981709fc29b21165dc00a4a4cc669894f499d431c0bbb6b37654ba56b9659d6"
+        }
+      },
+      "rules": {
+        "file": "languages/ar_rules.bin",
+        "bytes": 4180147,
+        "sha256": "6a430926b137c7c85b75344896fb917711c0a39c36481ca019f2692234676f93",
+        "brotli": {
+          "file": "languages/ar_rules.bin.br",
+          "bytes": 780411,
+          "sha256": "22eb7540c9852d154926e558f1fd64a029eb3bb32fa2dae6a510d12c29575583"
+        }
+      }
+    },
+    {
+      "code": "ast",
+      "name": "Asturianu",
+      "englishName": "Asturian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ast_tokenizer.bin",
+        "bytes": 100379,
+        "sha256": "c10a58810552f4ba64a7a1bf69fc31c85e389f6d18e3dec9be85482c7224d452",
+        "brotli": {
+          "file": "languages/ast_tokenizer.bin.br",
+          "bytes": 96361,
+          "sha256": "5f2dbb8db463fd85eb268d8f0287226347fe630908da441e19681c04a3423412"
+        }
+      },
+      "rules": {
+        "file": "languages/ast_rules.bin",
+        "bytes": 456925,
+        "sha256": "fe42f9649d1f41e731631edd5556676eb94dceeb92cac9c19c08251a0bb1505e",
+        "brotli": {
+          "file": "languages/ast_rules.bin.br",
+          "bytes": 441732,
+          "sha256": "0af6259b22d1044c5fc584d89560870a0b5d15324d252de07c810183da8a6a40"
+        }
+      }
+    },
+    {
+      "code": "br",
+      "name": "Brezhoneg",
+      "englishName": "Breton",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/br_tokenizer.bin",
+        "bytes": 1200304,
+        "sha256": "2728338536e02f364c136ac3e1ccec10a1ff62babad70ebc723e9909c5778fe2",
+        "brotli": {
+          "file": "languages/br_tokenizer.bin.br",
+          "bytes": 550588,
+          "sha256": "baf64582ccd0dd2f8754de2739c36b9f3c0e1f58c24635cdeecabb338995ddef"
+        }
+      },
+      "rules": {
+        "file": "languages/br_rules.bin",
+        "bytes": 484104,
+        "sha256": "b561bbad8e7e2ca071bb1375876c430065df55920d3ea50d00bd3995f1528d25",
+        "brotli": {
+          "file": "languages/br_rules.bin.br",
+          "bytes": 312613,
+          "sha256": "b6c322d6851679a8adde0ccde161f8edc674095c5a0da1281ce6d000c8d05a8e"
+        }
+      }
+    },
+    {
+      "code": "ca",
+      "name": "Català",
+      "englishName": "Catalan",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ca_tokenizer.bin",
+        "bytes": 1653551,
+        "sha256": "b86fa8bce86f23e1ad60eb5621dbe9f67696d889e359e758f63b2b498624af14",
+        "brotli": {
+          "file": "languages/ca_tokenizer.bin.br",
+          "bytes": 1110579,
+          "sha256": "a00832eebe5891a27b37b6f743cffcc5117ba9484b76d1f4990505a8c3edc207"
+        }
+      },
+      "rules": {
+        "file": "languages/ca_rules.bin",
+        "bytes": 7297273,
+        "sha256": "b04e672f82eb4a7535d81eccf57bcc91bd45241aedc120a98057b6de651b20c6",
+        "brotli": {
+          "file": "languages/ca_rules.bin.br",
+          "bytes": 2988878,
+          "sha256": "d06ccc7d17355c450d4e3feb0ccf3263abc1170fe5f2866f30e8dea8dcd84657"
+        }
+      }
+    },
+    {
+      "code": "crh",
+      "name": "Qırımtatarca",
+      "englishName": "Crimean Tatar",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/crh_tokenizer.bin",
+        "bytes": 1070904,
+        "sha256": "4eff807147be6cc81bd2ee09b14c3ad60432bd72b29f4eafd87c691c6135eec1",
+        "brotli": {
+          "file": "languages/crh_tokenizer.bin.br",
+          "bytes": 579084,
+          "sha256": "d4b5224b94ab8145ebedd7a0eaa2e649ceea1a009d2b2a748d860dc379181a4c"
+        }
+      },
+      "rules": {
+        "file": "languages/crh_rules.bin",
+        "bytes": 8615777,
+        "sha256": "d6d65608f7f85abed2748ce63052641aff3aea851b644afe44a85585224ba2ab",
+        "brotli": {
+          "file": "languages/crh_rules.bin.br",
+          "bytes": 685968,
+          "sha256": "81c1ae32d0cdd5c4d88485fe9a6c5f5e3d582551d73053fa349492d8481d350a"
+        }
+      }
+    },
+    {
+      "code": "da",
+      "name": "Dansk",
+      "englishName": "Danish",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/da_tokenizer.bin",
+        "bytes": 234477,
+        "sha256": "83e4c05feddb4285392380479ce8b0e03bed5721996f3ddf7cb062c37a4f018e",
+        "brotli": {
+          "file": "languages/da_tokenizer.bin.br",
+          "bytes": 226935,
+          "sha256": "dd82355d482ca9094cbae42703474a3b7332496e411a1f85845e18e146aacbdb"
+        }
+      },
+      "rules": {
+        "file": "languages/da_rules.bin",
+        "bytes": 469281,
+        "sha256": "3b32aab09c9ae3e36078257b22b97879ff27a96370f132a998f46373aeff871a",
+        "brotli": {
+          "file": "languages/da_rules.bin.br",
+          "bytes": 401574,
+          "sha256": "e4b727b2289361ca979fe5734e4a6f970d39bcca4f44d0ee0eed8543f03a0c1a"
+        }
+      }
+    },
+    {
+      "code": "nl",
+      "name": "Nederlands",
+      "englishName": "Dutch",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/nl_tokenizer.bin",
+        "bytes": 2725967,
+        "sha256": "c07b8383f69be7b5506fa2e412b3dc1af9d12c2558ff46aba0afbabcfe4290b3",
+        "brotli": {
+          "file": "languages/nl_tokenizer.bin.br",
+          "bytes": 2005663,
+          "sha256": "c4772ee94518af42ded25dd642ddbadcfda90626bd4f4138691372522fe2c611"
+        }
+      },
+      "rules": {
+        "file": "languages/nl_rules.bin",
+        "bytes": 7056537,
+        "sha256": "f450bdddf1f1fe0229cf04e445ae4269c4635fb817c13d6a43988899b58ee298",
+        "brotli": {
+          "file": "languages/nl_rules.bin.br",
+          "bytes": 4332717,
+          "sha256": "b3fcbd2df3567c86f48b554e398b08bb6a3273f4fba1b269c46671df0e3041ca"
+        }
+      }
+    },
+    {
+      "code": "en",
+      "name": "English",
+      "englishName": "English",
+      "variants": [
+        {
+          "code": "en-US",
+          "englishName": "American"
+        },
+        {
+          "code": "en-GB",
+          "englishName": "British"
+        },
+        {
+          "code": "en-CA",
+          "englishName": "Canadian"
+        },
+        {
+          "code": "en-AU",
+          "englishName": "Australian"
+        }
+      ],
+      "tokenizer": {
+        "file": "languages/en_tokenizer.bin",
+        "bytes": 1120856,
+        "sha256": "67eb0a9efc162774619ecaec47431cfb22c9b5df4606b4fb048209c2f0fb4706",
+        "brotli": {
+          "file": "languages/en_tokenizer.bin.br",
+          "bytes": 788714,
+          "sha256": "77675872b3712fdcb5bfaefe118e6c3e49f80482213772b4ea96ef25d7a6b972"
+        }
+      },
+      "rules": {
+        "file": "languages/en_rules.bin",
+        "bytes": 4685218,
+        "sha256": "43347144614f902cb4808f9192c482b834b1f54770d2d68787dbbd920399ebf9",
+        "brotli": {
+          "file": "languages/en_rules.bin.br",
+          "bytes": 1786534,
+          "sha256": "a1025925bbd51f12859c54798655b725ca1e88625ef1a98af901fcfab864eb5c"
+        }
+      }
+    },
+    {
+      "code": "eo",
+      "name": "Esperanto",
+      "englishName": "Esperanto",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/eo_tokenizer.bin",
+        "bytes": 57139,
+        "sha256": "6713702421388d157e00c167d2afe09cbb54ffd0393ad0b9d95a8b796eb89bc9",
+        "brotli": {
+          "file": "languages/eo_tokenizer.bin.br",
+          "bytes": 22421,
+          "sha256": "ae36de3c51b203b9319f11a4ee16b58ad731e888656a623155c24d8f57a23c94"
+        }
+      },
+      "rules": {
+        "file": "languages/eo_rules.bin",
+        "bytes": 404385,
+        "sha256": "395257aec510891e31d9d34b6250fff8d7b778073989217343f1c7d319172dbd",
+        "brotli": {
+          "file": "languages/eo_rules.bin.br",
+          "bytes": 254690,
+          "sha256": "f6db158c6e83baf1a9c131b90721562fb4cd6d3c4207988a05e7a9fdbbe70647"
+        }
+      }
+    },
+    {
+      "code": "fr",
+      "name": "Français",
+      "englishName": "French",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/fr_tokenizer.bin",
+        "bytes": 885368,
+        "sha256": "e1b8e68f13c23ddd6aa61444b88c81d08e7b558cfc7bdab45b6983323d5cfe99",
+        "brotli": {
+          "file": "languages/fr_tokenizer.bin.br",
+          "bytes": 642492,
+          "sha256": "9634d17f346f0daab4ea43c2aca4485d3068b3f160efee4e8e45eeac4be463b4"
+        }
+      },
+      "rules": {
+        "file": "languages/fr_rules.bin",
+        "bytes": 6128663,
+        "sha256": "98db998f44c12cfb37e0affb620815fb3403e4283c8c13bb6a128bb366c5c87f",
+        "brotli": {
+          "file": "languages/fr_rules.bin.br",
+          "bytes": 1774275,
+          "sha256": "781cd188b5ba988a8bffb0b5685a04f78ac01b14d3b526f54be8fe42a5b1c325"
+        }
+      }
+    },
+    {
+      "code": "gl",
+      "name": "Galego",
+      "englishName": "Galician",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/gl_tokenizer.bin",
+        "bytes": 3350724,
+        "sha256": "1a1484f97f851262bfdb9090024d175f6ae7094abb68ca9918bfaf3789e2c33b",
+        "brotli": {
+          "file": "languages/gl_tokenizer.bin.br",
+          "bytes": 1105474,
+          "sha256": "2e6351bb0b0c594c546ce45192e103fd21a26e0b5477dc042fbf75c15e116f29"
+        }
+      },
+      "rules": {
+        "file": "languages/gl_rules.bin",
+        "bytes": 21703420,
+        "sha256": "c59005883cfdf90aa69f7422b757e1186475abf63c0d50eff88bc8044d482dc7",
+        "brotli": {
+          "file": "languages/gl_rules.bin.br",
+          "bytes": 994324,
+          "sha256": "8f78e3004c7525c79cca208f47bdf86db52f5e93844d75a997855a01fe539fff"
+        }
+      }
+    },
+    {
+      "code": "de",
+      "name": "Deutsch",
+      "englishName": "German",
+      "variants": [
+        {
+          "code": "de-DE",
+          "englishName": "Germany"
+        },
+        {
+          "code": "de-AT",
+          "englishName": "Austria"
+        },
+        {
+          "code": "de-CH",
+          "englishName": "Switzerland"
+        }
+      ],
+      "tokenizer": {
+        "file": "languages/de_tokenizer.bin",
+        "bytes": 2109807,
+        "sha256": "8b36c3f2aeff02fd6babd42eaf01ffa06487ff19176eabe66deeb7c10f7f04f6",
+        "brotli": {
+          "file": "languages/de_tokenizer.bin.br",
+          "bytes": 1051319,
+          "sha256": "f8caa59a5a20b5be56f07ae6b4640a2c319f137370a5f7982b7084e2afff2979"
+        }
+      },
+      "rules": {
+        "file": "languages/de_rules.bin",
+        "bytes": 7959506,
+        "sha256": "65732682cf9b08aa731d5db81f32e860998493c52cf275f8cf639ea71ebacf8c",
+        "brotli": {
+          "file": "languages/de_rules.bin.br",
+          "bytes": 3196876,
+          "sha256": "0393393c0aff585ad9cbbbe8647064aa0ee9fc6c182f4a963718b12acecbf257"
+        }
+      }
+    },
+    {
+      "code": "el",
+      "name": "Ελληνικά",
+      "englishName": "Greek",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/el_tokenizer.bin",
+        "bytes": 6891,
+        "sha256": "3835f0fd3ef5aef5c7f9f2c13cc872db85c94c925dd19e6ea586bd5edb82868d",
+        "brotli": {
+          "file": "languages/el_tokenizer.bin.br",
+          "bytes": 5700,
+          "sha256": "fe62bca260d9e441428fecb68473ae7df55aa43183c497fb668487c973f38863"
+        }
+      },
+      "rules": {
+        "file": "languages/el_rules.bin",
+        "bytes": 481629,
+        "sha256": "606aa6c969c44faf40d160bc1ad906c8d5ee31ed32ea3d49d4b12ca4c87e7e31",
+        "brotli": {
+          "file": "languages/el_rules.bin.br",
+          "bytes": 463063,
+          "sha256": "0d4b27b9f60332746d3493004fe92e9f6d35462da6e9579bd4cbc8b30f427d71"
+        }
+      }
+    },
+    {
+      "code": "it",
+      "name": "Italiano",
+      "englishName": "Italian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/it_tokenizer.bin",
+        "bytes": 179469,
+        "sha256": "4cbc8096f1053e03501e2a8ad46c9387244ed9ea1c0293873eb937b0df520ef0",
+        "brotli": {
+          "file": "languages/it_tokenizer.bin.br",
+          "bytes": 146500,
+          "sha256": "299573de348ba547264a7d6052f706dd4d7398bd98a411e2a2c552c0f477374b"
+        }
+      },
+      "rules": {
+        "file": "languages/it_rules.bin",
+        "bytes": 744506,
+        "sha256": "707ed289092c2769f10b38a5f96dd6f34b31edc6e9700654149b576273a2d0e6",
+        "brotli": {
+          "file": "languages/it_rules.bin.br",
+          "bytes": 453416,
+          "sha256": "20840843ed831b9c08307fb80058c6336634a851dbbe3ca072ef35bc36ef3fec"
+        }
+      }
+    },
+    {
+      "code": "pl",
+      "name": "Polski",
+      "englishName": "Polish",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/pl_tokenizer.bin",
+        "bytes": 2303924,
+        "sha256": "2bb2a02d98bbb52589aea2fdaafa73650360409806ea934f1581da4b801e9507",
+        "brotli": {
+          "file": "languages/pl_tokenizer.bin.br",
+          "bytes": 1244735,
+          "sha256": "64e51fb3fe03c754758f2532e9c66ffbe6c9f04ad076684ea9c9690cc0d95b36"
+        }
+      },
+      "rules": {
+        "file": "languages/pl_rules.bin",
+        "bytes": 4082211,
+        "sha256": "6b3b018162649950c2603ff161c23abd6d5128560332be77b44eeb2b5a8cb401",
+        "brotli": {
+          "file": "languages/pl_rules.bin.br",
+          "bytes": 2461589,
+          "sha256": "04e751ef0ac7bb723be6f2fd99320a0a308a6d8f3f38c9df31e0c97732c59d6c"
+        }
+      }
+    },
+    {
+      "code": "pt",
+      "name": "Português",
+      "englishName": "Portuguese",
+      "variants": [
+        {
+          "code": "pt-PT",
+          "englishName": "European"
+        },
+        {
+          "code": "pt-BR",
+          "englishName": "Brazilian"
+        }
+      ],
+      "tokenizer": {
+        "file": "languages/pt_tokenizer.bin",
+        "bytes": 1259099,
+        "sha256": "7342a5df0e1d6b385e916def56111e0849aa5f7b13b3222d9e4a39e84879fbaf",
+        "brotli": {
+          "file": "languages/pt_tokenizer.bin.br",
+          "bytes": 821240,
+          "sha256": "c93edf2b1649044b54c2b206bcba5c2df89d4100d29aa4a1f33822d25a69c9ab"
+        }
+      },
+      "rules": {
+        "file": "languages/pt_rules.bin",
+        "bytes": 6138401,
+        "sha256": "d8f2fa1b928b2104ae0cabbd952f8e51089e8f72bf983266ace237af5e0573f8",
+        "brotli": {
+          "file": "languages/pt_rules.bin.br",
+          "bytes": 2661347,
+          "sha256": "df1fd1e18d181cc71120ed1443006fba83953499947f203aaada97164e06431c"
+        }
+      }
+    },
+    {
+      "code": "ro",
+      "name": "Română",
+      "englishName": "Romanian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ro_tokenizer.bin",
+        "bytes": 313674,
+        "sha256": "32bcc9ed810b6de0d12bd6ff246f51a7ca5a8d847796649a1e097cfbb938dd4d",
+        "brotli": {
+          "file": "languages/ro_tokenizer.bin.br",
+          "bytes": 257466,
+          "sha256": "817de588bcb86c080e9f9bf9ce773a4460f73c3450c49033ca6b035c08e5cbc1"
+        }
+      },
+      "rules": {
+        "file": "languages/ro_rules.bin",
+        "bytes": 830108,
+        "sha256": "40ce189dcaa3dcf1752efd5f20f9809f7948653e6d5b9fc209f4d1f3219b12c4",
+        "brotli": {
+          "file": "languages/ro_rules.bin.br",
+          "bytes": 627179,
+          "sha256": "d66ff5d25493a225782c00b13ff6001138bfb34f259f5f3e9ce9636df5eb4a01"
+        }
+      }
+    },
+    {
+      "code": "ru",
+      "name": "Русский",
+      "englishName": "Russian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ru_tokenizer.bin",
+        "bytes": 1430289,
+        "sha256": "a97024726ff1579d3c6f243a76b2126aa547cf4b9e274b3433e4247c2fb7c780",
+        "brotli": {
+          "file": "languages/ru_tokenizer.bin.br",
+          "bytes": 1110282,
+          "sha256": "c42f12f953aeaeb52d39077760885998ef136af5cf155ec002ae6070818da92e"
+        }
+      },
+      "rules": {
+        "file": "languages/ru_rules.bin",
+        "bytes": 2857442,
+        "sha256": "dab37a68ddf4ea6a5a1a35705552088005e483ff0b4bc3d0548c7756ca311dbc",
+        "brotli": {
+          "file": "languages/ru_rules.bin.br",
+          "bytes": 1699581,
+          "sha256": "62ad0eb25861306d1ef46161e1ee7492f623e8bea4464a3c3c2d45899c78e9a4"
+        }
+      }
+    },
+    {
+      "code": "sr",
+      "name": "Српски",
+      "englishName": "Serbian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/sr_tokenizer.bin",
+        "bytes": 2198326,
+        "sha256": "9ef0cf708d9ee5cf839f466575cf714e8bf5a9dbbd4053e9c2fb21785e13fd25",
+        "brotli": {
+          "file": "languages/sr_tokenizer.bin.br",
+          "bytes": 968998,
+          "sha256": "cce85c77212796aac523cdbd24b0c946705b6e10b03a00e8869c9787eb77c8ce"
+        }
+      },
+      "rules": {
+        "file": "languages/sr_rules.bin",
+        "bytes": 607284,
+        "sha256": "e9540388357ffe6d25cd1fe3adec35940003bb9ef2117ee879c24ebf4e2d42ab",
+        "brotli": {
+          "file": "languages/sr_rules.bin.br",
+          "bytes": 602210,
+          "sha256": "2cf0379962e49ab143186d05157c8eccb6e60af8ad23d4d2e7663c4c1406ef10"
+        }
+      }
+    },
+    {
+      "code": "sk",
+      "name": "Slovenčina",
+      "englishName": "Slovak",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/sk_tokenizer.bin",
+        "bytes": 463772,
+        "sha256": "3187c7df0404e11116b0fd64a8312744c2c0c0d67028741f14fa00f98f62ec04",
+        "brotli": {
+          "file": "languages/sk_tokenizer.bin.br",
+          "bytes": 358517,
+          "sha256": "f0eae18733c3c143e9d8da7bd27fab4ad3b8eddcce05aad0360c1eb710f0f083"
+        }
+      },
+      "rules": {
+        "file": "languages/sk_rules.bin",
+        "bytes": 805953,
+        "sha256": "13b996168c89ebf66d2d31f9a886233554efafbd1e8b35aeec3360c3c5c2423e",
+        "brotli": {
+          "file": "languages/sk_rules.bin.br",
+          "bytes": 668869,
+          "sha256": "2fdab935a666b7829c797cbc99f122d9ac998e0cf86e8ea24038b9b021c58d4d"
+        }
+      }
+    },
+    {
+      "code": "sl",
+      "name": "Slovenščina",
+      "englishName": "Slovenian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/sl_tokenizer.bin",
+        "bytes": 4553,
+        "sha256": "4f0e4dc507c29ab69a01c3c1b461cef3f1007cda467a75c199ee98181c508f7a",
+        "brotli": {
+          "file": "languages/sl_tokenizer.bin.br",
+          "bytes": 3433,
+          "sha256": "3e61b04810833077546b1a00c0d6ebecf00b71036fe52b3a6a60c239022677c0"
+        }
+      },
+      "rules": {
+        "file": "languages/sl_rules.bin",
+        "bytes": 317545,
+        "sha256": "5804587ab8a691792d94999ae878114ea334d65b294773803c4f3588530cc21d",
+        "brotli": {
+          "file": "languages/sl_rules.bin.br",
+          "bytes": 299685,
+          "sha256": "d12a8bb299640096f279623efcbf53090f1d1d81bfbff61fdef71253d96316e9"
+        }
+      }
+    },
+    {
+      "code": "es",
+      "name": "Español",
+      "englishName": "Spanish",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/es_tokenizer.bin",
+        "bytes": 1872173,
+        "sha256": "139d75e7df52305e2cd721707a9a44267c5a4fbc75db081fcf3ce8e591c9a15a",
+        "brotli": {
+          "file": "languages/es_tokenizer.bin.br",
+          "bytes": 979639,
+          "sha256": "7f77ce1923f768afa5350d2220128a587edb7d8569982300b6c01edf6c8a33f5"
+        }
+      },
+      "rules": {
+        "file": "languages/es_rules.bin",
+        "bytes": 5031249,
+        "sha256": "3acf209a3a29078ec26804d9833ddedcf971b3a7632266d270a22ea775ad0bfa",
+        "brotli": {
+          "file": "languages/es_rules.bin.br",
+          "bytes": 1656739,
+          "sha256": "bcd8eda2659bca2c8f0b9507f73506f237305fa05760deadb449535d2d97c56b"
+        }
+      }
+    },
+    {
+      "code": "sv",
+      "name": "Svenska",
+      "englishName": "Swedish",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/sv_tokenizer.bin",
+        "bytes": 163028,
+        "sha256": "af389ac87dbe0ad1abff2d45664ed1ed93820aec5d2bcf8d4816ca5e9fc2aadd",
+        "brotli": {
+          "file": "languages/sv_tokenizer.bin.br",
+          "bytes": 153035,
+          "sha256": "29159b2bfcea3bebef24c38fb7d5638678315965781b278d16b621c9eeb3d502"
+        }
+      },
+      "rules": {
+        "file": "languages/sv_rules.bin",
+        "bytes": 720133,
+        "sha256": "9fc02e2c75de2389acc903184c97052e834d41598fc31881a95349474bd996d5",
+        "brotli": {
+          "file": "languages/sv_rules.bin.br",
+          "bytes": 674141,
+          "sha256": "bfc9b2e2923f0c63d32e975e2108646bd0e13701783ca32d6da7720c65f27297"
+        }
+      }
+    },
+    {
+      "code": "tl",
+      "name": "Tagalog",
+      "englishName": "Tagalog",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/tl_tokenizer.bin",
+        "bytes": 27196,
+        "sha256": "b10033e90b084c8e0fda6571995b439b277d2f78742e1e329305a657423033c1",
+        "brotli": {
+          "file": "languages/tl_tokenizer.bin.br",
+          "bytes": 25469,
+          "sha256": "b59cc99b793e109f262bc3821325182bdd49d45c7265eb1dd07b69b307876080"
+        }
+      },
+      "rules": {
+        "file": "languages/tl_rules.bin",
+        "bytes": 172593,
+        "sha256": "3050d9d7422f18112fad40814d7a77f4e7e5e9fe78c865c88b389871439ee87a",
+        "brotli": {
+          "file": "languages/tl_rules.bin.br",
+          "bytes": 163789,
+          "sha256": "36387ba6b9133821207c7d317e4881bf6a5664e36071356509d046bb6c5e9657"
+        }
+      }
+    },
+    {
+      "code": "ta",
+      "name": "தமிழ்",
+      "englishName": "Tamil",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/ta_tokenizer.bin",
+        "bytes": 20763,
+        "sha256": "12029d5b59dccb3b8e9230223d8c1b4ac7b85e8761f7db03b52ce6e9eb435e79",
+        "brotli": {
+          "file": "languages/ta_tokenizer.bin.br",
+          "bytes": 18488,
+          "sha256": "50b6a4dab5b50497b0a3a3d73be193ebbcea685b1a89d1ee562732577eb34cb5"
+        }
+      },
+      "rules": {
+        "file": "languages/ta_rules.bin",
+        "bytes": 125876,
+        "sha256": "2663e718b56ac42d16b12d3cb7891e57d28a78564f8dabc776df2dc5d7ded79c",
+        "brotli": {
+          "file": "languages/ta_rules.bin.br",
+          "bytes": 8388,
+          "sha256": "185fb1cd31f2d47721f53c2bb9a7f1d88a80b51f23bd00b4d454dd3adb16ecca"
+        }
+      }
+    },
+    {
+      "code": "uk",
+      "name": "Українська",
+      "englishName": "Ukrainian",
+      "variants": [],
+      "tokenizer": {
+        "file": "languages/uk_tokenizer.bin",
+        "bytes": 2452102,
+        "sha256": "723835c74746e469655ad73c9bcb9076032f23710189ea833c6efb1347647906",
+        "brotli": {
+          "file": "languages/uk_tokenizer.bin.br",
+          "bytes": 1529008,
+          "sha256": "8189364007340f6d863dd7b698d8e25dd6689ead9b22881d26487ce4d7d4b62f"
+        }
+      },
+      "rules": {
+        "file": "languages/uk_rules.bin",
+        "bytes": 3823026,
+        "sha256": "80867631623fbd223a34985782e87a13f6ca5ced3d82b1db73be9ae24540743a",
+        "brotli": {
+          "file": "languages/uk_rules.bin.br",
+          "bytes": 2231612,
+          "sha256": "b84f0726682da027f0aad0aad62cdc58155b9c171675a2f42a02b30133b016c3"
+        }
+      }
+    }
+  ]
+}

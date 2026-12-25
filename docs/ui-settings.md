@@ -350,8 +350,7 @@ Subtitle: "How pages behave while you write."
 | Typing | **Markdown shortcuts** · "# for headings, - for lists, ``` for code, ** for bold" | switch | **on** | `editor.markdownShortcuts` | Account |
 | | **Smart quotes and dashes** · "Turns "…" into “…” and -- into –" | switch | **on** | `editor.smartQuotes` | Account |
 | | **Close brackets and quotes** · "Typing a closing `)` or `**` moves past the one already there" | switch | **on** | `editor.autoPair` | Account |
-| | **Check spelling** | switch | **on** | `editor.spellCheck` | Device |
-| | **Spelling languages** | menu field | **System** ("System (English, German)"), then the platform's installed languages, multi-select with checks | `editor.spellLanguages` | Device |
+| | **Spelling** | link row to its page, [ui-spelling.md](ui-spelling.md) | the languages or "Off" | | |
 | Code blocks | **Default language** | menu field | **Plain text**, Last used, Kotlin, JavaScript, TypeScript, Python, Shell, SQL, JSON, Markdown | `code.defaultLanguage` | Account |
 | | **Tab width** | button group | 2, **4**, 8 | `code.tabWidth` | Account |
 | | **Line numbers** | switch | **on** | `code.lineNumbers` | Account |
@@ -360,7 +359,7 @@ Subtitle: "How pages behave while you write."
 | | **Time format** | button group | **System**, 24-hour, 12-hour | `format.time` | Account |
 | | **First day of the week** | button group | **System**, Monday, Sunday | `format.weekStart` | Account |
 
-- **Spell check** is per device because dictionaries are the platform's: the web uses the browser's checker (`spellcheck` on the editor), Android the system's; **desktop has no spell checker yet** (Compose Desktop): the switch shows disabled with "Not available on this computer yet" until one exists. Spelling languages is disabled while Check spelling is off.
+- **Spelling** has its own page: [ui-spelling.md](ui-spelling.md) "Settings".
 - **Date and time formats** (built 2026-11-17) go through one formatter, `HikiDateTime` (`app/…/settings/DateTimeFormats.kt`): Date and Date & time property values, database cells, formula and type-editor values, the trash's "Deleted …", "Synced …" (footer, sync details, Settings), unsaved changes' times, the devices list, "Changed …" (password) and members' "since". Relative times ("3 days ago") turn into the date after a week. "System" follows the platform locale (Android: the system's 24-hour switch; web: `Intl`). Times stay in UTC. The app has no page history and no "Edited …" tooltips yet; **First day of the week** is not built (the picker starts on Monday).
 - **Code-block defaults** apply to new code blocks only; a block's own language and wrap stay with the block.
 
@@ -515,13 +514,13 @@ Unchanged. From Settings or the menus it is a dialog over the Settings dialog (o
 ### 8.1 Where each setting lives (recommendation)
 
 - **Appearance → per device.** Screens, wallpapers and lighting differ per device (a dark laptop, a light phone); M3 platforms keep these locally. Already the rule for the rail width and `ui.colorStyle`. **Except the font theme** (`font.*`, §2.1.1): recommended synced per account, since it's chosen once at setup and is taste rather than screen; the G-SET1 allowlist gains `font.*`.
-- **Editing and Dates → synced per account.** Writing habits travel with the person: Markdown shortcuts, smart quotes, code defaults and date formats should be the same on every device of that account. **Spell check and its languages stay per device** (platform dictionaries).
+- **Editing and Dates → synced per account.** Writing habits travel with the person: Markdown shortcuts, smart quotes, code defaults and date formats should be the same on every device of that account. **Spelling** (§8.2a): the user's words, turned-off rules and languages are synced; the switches for spelling, grammar and the keyboard's autocorrect stay per device.
 - **Workspace pages → server**, per workspace (name, icon, members), as built.
 - **Build order:** build every setting now behind one app seam `AppSettings` (`StateFlow<SettingsSnapshot>`, `set(key, value)`), each key declared with its `scope = Device | Account`. Until the server endpoint exists, **Account keys are stored per device** under `account/<accountKey>/…` (so two accounts on one device already differ) — TEMPORARY. When the endpoint lands, Account keys sync and the local copy becomes a cache.
 
 ### 8.2 The proposed endpoint (gap **G-SET1**, for accounts.md)
 
-**Built 2026-11-25 (for the font theme), differing from the proposal below:** `GET`/`PATCH /api/v1/me/preferences` → `PreferencesResponse {values: {key: string}, version}` (values are strings; `version` = the latest `updated_at`, informational); `PATCH {set, remove}` has **no `ifVersion`**: the server applies changes in arrival order, last write wins per key (an offline device's queued change is newer intent). The allowlist is explicit: `font.theme`, `font.chosen`, and Editing's keys of today (`editor.pageWidth`, `editor.smartQuotes`, `editor.inlineMenus`, `editor.autoPair`, `code.tabWidth`, `code.ligatures`, `format.date`, `format.time`; not spell check), so a new key needs a server update. Values ≤ 256 UTF-8 bytes, no control characters; ≤ 64 keys per change; 400 `unknownPreference`, `preferenceTooLarge`, `invalidPreference`, `tooManyPreferences`. Signed-in users only, always about themselves (agents, link sessions: refused; no parameter names a user); `PATCH` needs JSON and counts against the access-command limit. Storage `user_preferences(user_id, key, value, updated_at)`, **accounts.db schema 10**. No socket notice yet. Editing's settings still use their TEMPORARY per-device copy; moving them onto this endpoint is a follow-up.
+**Built 2026-11-25 (for the font theme), differing from the proposal below:** `GET`/`PATCH /api/v1/me/preferences` → `PreferencesResponse {values: {key: string}, version}` (values are strings; `version` = the latest `updated_at`, informational); `PATCH {set, remove}` has **no `ifVersion`**: the server applies changes in arrival order, last write wins per key (an offline device's queued change is newer intent). The allowlist is explicit: `font.theme`, `font.chosen`, and Editing's keys of today (`editor.pageWidth`, `editor.smartQuotes`, `editor.inlineMenus`, `editor.autoPair`, `code.tabWidth`, `code.ligatures`, `format.date`, `format.time`; spell check has its own, §8.2a), so a new key needs a server update. Values ≤ 256 UTF-8 bytes, no control characters; ≤ 64 keys per change; 400 `unknownPreference`, `preferenceTooLarge`, `invalidPreference`, `tooManyPreferences`. Signed-in users only, always about themselves (agents, link sessions: refused; no parameter names a user); `PATCH` needs JSON and counts against the access-command limit. Storage `user_preferences(user_id, key, value, updated_at)`, **accounts.db schema 10**. No socket notice yet. Editing's settings still use their TEMPORARY per-device copy; moving them onto this endpoint is a follow-up.
 
 - `GET /api/v1/me/preferences` → `PreferencesResponse {values: {key: JsonPrimitive}, version: Long}` with an `ETag`;
 - `PATCH /api/v1/me/preferences` `{set: {key: value}, remove: [key], ifVersion}` → the new `PreferencesResponse`; 409 `versionConflict` → the app refetches, re-applies its pending keys (last writer wins per key), retries;
@@ -529,6 +528,18 @@ Unchanged. From Settings or the menus it is a dialog over the Settings dialog (o
 - storage: `accounts.db` table `user_preferences(user_id, key, value, updated_at)` (schema version 2);
 - change notice: socket event `me.preferencesChanged {version}` (A27), so other devices refetch;
 - offline: the app keeps pending changes locally and sends them on reconnect (offline is first-class).
+
+### 8.2a Words, rules and languages of the spell checker (built 2026-12-25)
+
+Settings → Spelling's "Your words", "Rules turned off" and "Languages" (with variants, removed languages and "Detect new languages") follow the account.
+
+- **Design:** every word, rule and language is an entry of its own with the time of its last change (`changedAt`), and a removed one stays as an entry that says so. The server keeps the latest change of each entry. Additions on two devices are therefore different entries and never replace each other, an old addition can't undo a later removal, and a device may send a change late or twice (when an answer was lost).
+- **Time:** the device's clock, but always later than the change it replaces, so a slow clock can still change what the device has seen. Only for changes to the *same* entry made while both devices were offline do wrong clocks decide wrongly. Entries nobody decided on just now have the time 1 and lose to every decision: what a device stored before its first sync, the device's own languages (which become entries with the first change), and a language found on a page.
+- **API:** `GET`/`PATCH /api/v1/me/spelling`, `SpellingResponse {entries}`, `SpellingPatch {changes}` (`core/…/accounts/SpellingWire.kt`); the answer to a change is the whole set. Its own route, so the preferences' allowlist, 256-byte values and answers stay as they are and older apps never see the entries. Same access as §8.2: signed-in users, only about themselves.
+- **Storage:** rows of `user_preferences` with keys `spelling/<kind>/<name>` and `changedAt` in `updated_at`; no new schema. Not served by `/me/preferences` and not part of its version. Never logged or audited; deleted with the account.
+- **Limits:** 2,000 words, 200 rules, 100 languages and 100 variants; a word 100 characters, a rule's name 200, its message 500 (the app shortens it); 200 changes per request (400 `tooManySpellingChanges`). The server leaves out what it can't keep and stores the rest. The app keeps such words on the device and sends them once there is room. Of removed entries the newest 1,000 of each kind are remembered.
+- **App:** `SpellingEntries` (the store on the device, under `account/<account>/spelling.entries`, also for local use) and `SpellingSync`. A change applies at once and is pending until the server has it; everything not pending is replaced by the server's answer. It syncs when a workspace opens, when the account is back online, and after each change; there is no notice of another device's change in between. An older server (404) is treated like being offline.
+- **Per device:** the three switches, downloads on the web and the answers to the download question. A language from another device that this browser hasn't downloaded leads to the normal question.
 
 ### 8.3 Several accounts per server on one device **[revises 1-per-server]** (gap **G-SET2**, for accounts.md A36)
 
@@ -564,7 +575,7 @@ Unchanged. From Settings or the menus it is a dialog over the Settings dialog (o
 
 1. **Switcher layout:** A (current account first, other accounts as submenus), B (all accounts expandable in one menu) or C (accounts column + workspace list)? **Recommendation: A**: the approved menu plus one group per server; other accounts one hover away.
 2. **Footer line 2:** A ("Ontic · Ontic cloud", only when there are several accounts or servers) or B (a server badge on the avatar)? **Recommendation: A**: words over a second tiny image.
-3. **Where settings live:** Appearance per device; Editing and Dates synced per account (built per device first, TEMPORARY, until `GET/PATCH /api/v1/me/preferences`); spell check per device. **Recommendation: as written.**
+3. **Where settings live:** Appearance per device; Editing and Dates synced per account (built per device first, TEMPORARY, until `GET/PATCH /api/v1/me/preferences`); spell check per device (since 2026-12-25 its words, rules and languages are synced, §8.2a). **Recommendation: as written.**
 4. **Close button:** A (top-end corner of the pane) or B (sidebar header)? **Recommendation: A.**
 5. **Search results:** A (matching settings under their category in the sidebar, highlighted on the page) or B (a results page in the pane)? **Recommendation: A.**
 6. **Accounts in Servers and accounts:** A (grouped by server, "Add account on …" per server) or B (one flat list)? **Recommendation: A**, the same server → account hierarchy as the switcher.
@@ -635,7 +646,8 @@ Differences, for review:
 
   - "/" to focus search, and the matched characters in 600 weight on the page (they show only in the sidebar results).
 - **Different:**
-  - Check spelling turns the soft keyboard's autocorrect on or off (Android). Desktop and web show it disabled.
+  - Spelling is a page of its own ([ui-spelling.md](ui-spelling.md)), with "Keyboard autocorrect" (Android, iOS); without a
+    checker only that switch is left, in Editing → Keyboard.
   - Text size scales only the page (the editor).
   - Page width applies to every page: there is no per-page width yet.
   - Two extra rows: "Slash and link menus" and code "Ligatures".

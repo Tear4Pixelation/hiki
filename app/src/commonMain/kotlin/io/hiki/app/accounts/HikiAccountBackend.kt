@@ -1331,6 +1331,27 @@ class HikiAccountBackend(
         }
     }
 
+    override suspend fun spelling(accountKey: String): AccountCallResult<io.hiki.core.accounts.SpellingResponse> = withAccount(accountKey) { runtime ->
+        when (val result = runtime.api.getJson(io.hiki.core.accounts.SpellingAccountData.PATH, io.hiki.core.accounts.SpellingResponse.serializer())) {
+            is AccountApiResult.Success -> AccountCallResult.Done(result.value)
+            else -> failureOf(runtime.accountKey, result)
+        }
+    }
+
+    override suspend fun changeSpelling(
+        accountKey: String,
+        patch: io.hiki.core.accounts.SpellingPatch,
+    ): AccountCallResult<io.hiki.core.accounts.SpellingResponse> = withAccount(accountKey) { runtime ->
+        val result = runtime.api.sendJson(
+            HttpMethod.Patch, io.hiki.core.accounts.SpellingAccountData.PATH,
+            io.hiki.core.accounts.SpellingPatch.serializer(), patch, io.hiki.core.accounts.SpellingResponse.serializer(),
+        )
+        when (result) {
+            is AccountApiResult.Success -> AccountCallResult.Done(result.value)
+            else -> failureOf(runtime.accountKey, result)
+        }
+    }
+
     override suspend fun forgetKeptLink(accountKey: String, linkId: String): AccountCallResult<Unit> = withAccount(accountKey) { runtime ->
         val linkSessions = io.hiki.app.sharing.HttpLinkSessionBackend(runtime.api, null)
         when (val call = linkSessions.forgetKeptLink(linkId)) {

@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -22,6 +23,121 @@ plugins {
 composeCompiler {
     includeTraceMarkers.set(false)
     includeSourceInformation.set(false)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Spelling and grammar (tools/spelling/README.md): the engine and the data of all languages are too large for git. They
+// come from <hiki.spelling.directory>/<version>, and tools/spelling/manifest.json has their version and SHA-256 sums.
+// Without that directory everything still builds, and createSpellEngine() returns null; -Phiki.spelling.required=true
+// makes that an error, for releases.
+// ---------------------------------------------------------------------------------------------------
+val spellingManifest = rootProject.layout.projectDirectory.file("tools/spelling/manifest.json")
+val spellingRequired = providers.gradleProperty("hiki.spelling.required").map { it.toBoolean() }.orElse(false)
+val spellingDirectory: File = run {
+    val version = (JsonSlurper().parseText(providers.fileContents(spellingManifest).asText.get()) as Map<*, *>)["version"] as String
+    val root = providers.gradleProperty("hiki.spelling.directory").orNull ?: "${System.getProperty("user.home")}/Documents/AppDev/nlprule/storage/hiki"
+    File(root, version)
+}
+
+/** Copies the parts of the spelling data one platform needs, after checking their sums. Leaves [output] empty if there is no data. */
+abstract class CollectSpelling : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Input
+    abstract val directory: Property<String>
+
+    /** The files in [directory], so the task notices when they appear or change. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val files: ConfigurableFileCollection
+
+    @get:Input
+    abstract val required: Property<Boolean>
+
+    /** The platforms (keys of the manifest's `engine`) whose library is copied, and to which path in [output]. */
+    @get:Input
+    abstract val engines: MapProperty<String, String>
+
+    /** Where in [output] the manifest and the compressed languages go. Not set: without them. */
+    @get:Input
+    @get:Optional
+    abstract val languages: Property<String>
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun collect() {
+        val target = output.get().asFile
+        target.deleteRecursively()
+        target.mkdirs()
+        val source = File(directory.get())
+        if (!source.exists()) {
+            val message = "No spelling data in $source: see tools/spelling/README.md"
+            if (required.get()) throw GradleException(message)
+            logger.lifecycle("$message. Building without spelling.")
+            return
+        }
+        val content = JsonSlurper().parse(manifest.get().asFile) as Map<*, *>
+        val available = content["engine"] as Map<*, *>
+        for ((platform, path) in engines.get()) {
+            val entry = available[platform] as Map<*, *>? ?: throw GradleException("The spelling engine for $platform is missing: tools/spelling/build.py engine $platform")
+            copy(entry, source, File(target, path))
+        }
+        val languagesPath = languages.orNull ?: return
+        manifest.get().asFile.copyTo(File(target, "$languagesPath/manifest.json"))
+        for (language in content["languages"] as List<*>) {
+            for (part in listOf("tokenizer", "rules")) {
+                val entry = ((language as Map<*, *>)[part] as Map<*, *>)["brotli"] as Map<*, *>
+                copy(entry, source, File(target, "$languagesPath/${entry["file"]}"))
+            }
+        }
+    }
+
+    private fun copy(entry: Map<*, *>, source: File, destination: File) {
+        val file = File(source, entry["file"] as String)
+        if (!file.exists()) throw GradleException("$file is missing: see tools/spelling/README.md")
+        val bytes = file.readBytes()
+        val sum = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { byte: Byte -> "%02x".format(byte) }
+        if (sum != entry["sha256"]) throw GradleException("$file doesn't have the SHA-256 sum in tools/spelling/manifest.json")
+        destination.parentFile.mkdirs()
+        destination.writeBytes(bytes)
+    }
+}
+
+fun registerSpelling(name: String, configuration: CollectSpelling.() -> Unit): TaskProvider<CollectSpelling> =
+    tasks.register<CollectSpelling>(name) {
+        manifest.set(spellingManifest)
+        directory.set(spellingDirectory.path)
+        files.from(fileTree(spellingDirectory) { exclude("**/*.bin", "engine/web/**") })
+        required.set(spellingRequired)
+        output.set(layout.buildDirectory.dir("spelling/$name"))
+        configuration()
+    }
+
+val collectDesktopSpelling = registerSpelling("collectDesktopSpelling") {
+    engines.put("linux-x86_64", "linux-x64/spelling/libhiki_spelling.so")
+    languages.set("linux-x64/spelling")
+}
+val collectAndroidSpellingAssets = registerSpelling("collectAndroidSpellingAssets") { languages.set("spelling") }
+val collectAndroidSpellingLibraries = registerSpelling("collectAndroidSpellingLibraries") {
+    for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) engines.put("android-$abi", "$abi/libhiki_spelling.so")
+}
+// Xcode's build phase copies the languages into the app (docs/ios.md).
+val collectIosSpellingData = registerSpelling("collectIosSpellingData") { languages.set("spelling") }
+val collectIosSpellingLibraries = registerSpelling("collectIosSpellingLibraries") {
+    engines.put("ios-arm64", "iosArm64/libnlprule_ffi.a")
+    engines.put("ios-simulator-arm64", "iosSimulatorArm64/libnlprule_ffi.a")
+}
+val withIosSpelling = spellingDirectory.exists() || spellingRequired.get()
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(collectAndroidSpellingAssets, CollectSpelling::output)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(collectAndroidSpellingLibraries, CollectSpelling::output)
+    }
 }
 
 kotlin {
@@ -60,6 +176,19 @@ kotlin {
             // docs/ios.md "Optimization": which of the compiler's optimization steps to skip, set by the workflow.
             providers.gradleProperty("hiki.iosCompilerArguments").orNull?.let { freeCompilerArgs += it.split(" ") }
         }
+        if (withIosSpelling) {
+            val libraries = layout.buildDirectory.dir("spelling/collectIosSpellingLibraries/${iosTarget.name}").get().asFile
+            val nlprule = iosTarget.compilations.getByName("main").cinterops.create("nlprule") {
+                val nativeDirectory = rootProject.layout.projectDirectory.dir("tools/spelling/native")
+                definitionFile.set(nativeDirectory.file("nlprule.def"))
+                includeDirs(nativeDirectory)
+                extraOpts("-libraryPath", libraries.path, "-staticLibrary", "libnlprule_ffi.a")
+            }
+            tasks.named(nlprule.interopProcessingTaskName) {
+                dependsOn(collectIosSpellingLibraries)
+                inputs.files(collectIosSpellingLibraries)
+            }
+        }
     }
 
     compilerOptions {
@@ -83,6 +212,13 @@ kotlin {
             implementation(libs.latex.renderer)
             // Not latex-fonts-katex: Hiki ships the KaTeX fonts itself, with fixed italics (tools/fonts/build-katex-fonts.py).
         }
+        // The spelling engine's library, for desktop and Android.
+        jvmMain {
+            kotlin.srcDir("src/jniSpelling/kotlin")
+        }
+        androidMain {
+            kotlin.srcDir("src/jniSpelling/kotlin")
+        }
         jvmMain.dependencies {
             // No `compose.desktop.currentOs` (deprecated in CMP 1.13): compose-ui's desktop artifact now contains
             // the native binaries for all desktop OSes; packaging strips the ones for other OSes.
@@ -96,9 +232,14 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
+        wasmJsMain.dependencies {
+            // The spelling engine's worker and its page side (docs/spellcheck.md "Web"), bundled by webpack.
+            implementation(npm("hiki-spelling-worker", layout.projectDirectory.dir("web-spelling").asFile))
+        }
         // Enter and Backspace from UIKit's text input: the iOS app's, and compiled into the desktop tests to test it.
         iosMain {
             kotlin.srcDir("src/iosTextInput/kotlin")
+            kotlin.srcDir(if (withIosSpelling) "src/iosSpelling/kotlin" else "src/iosSpellingMissing/kotlin")
         }
         jvmTest {
             kotlin.srcDir("src/iosTextInput/kotlin")
@@ -134,6 +275,8 @@ compose.desktop {
             vendor = "Hiki"
             // The JVM modules the app and its embedded server need (jpackage's jlink image is minimal otherwise).
             includeAllModules = true
+            // Next to the app as files, not in a jar: the engine reads them itself (SpellEngine.jvm.kt).
+            appResourcesRootDir.set(collectDesktopSpelling.flatMap { it.output })
             linux {
                 iconFile.set(project.file("icons/hiki.png"))
                 shortcut = true
@@ -183,6 +326,14 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
 // development runs: a packaged app gets no such path.
 tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     systemProperty("hiki.webDirectory", layout.buildDirectory.dir("dist/wasmJs/productionExecutable").get().asFile.absolutePath)
+}
+
+// DesktopSpellEngineTest checks texts with the real engine and data, and is skipped without them.
+tasks.withType<Test>().configureEach {
+    if (name == "jvmTest") {
+        dependsOn(collectDesktopSpelling)
+        systemProperty("hiki.spelling.testDirectory", layout.buildDirectory.dir("spelling/collectDesktopSpelling/linux-x64/spelling").get().asFile.path)
+    }
 }
 
 // UI and screenshot tests hold Skia surfaces and images in native memory (outside -Xmx): a fresh test JVM per test
@@ -314,18 +465,25 @@ tasks.named<KotlinWebpack>("wasmJsBrowserProductionWebpack") {
 // Fix: every webpack run (production, development, the dev server) first refreshes the installed copy from the
 // source, and has the source as an input (so a change to it alone rebuilds the bundle). `wasmJsVerifyDistribution`
 // checks that the shipped worker has every command of the source's.
+//
+// The spelling worker (app/web-spelling, `hiki-spelling-worker`) is the same kind of package.
 // ---------------------------------------------------------------------------------------------------
-val sqliteWorkerSource = rootProject.layout.projectDirectory.dir("storage/web-worker")
-val installedSqliteWorker = rootProject.layout.buildDirectory.dir("wasm/node_modules/hiki-sqlite-worker")
+val workerPackages = mapOf(
+    "hiki-sqlite-worker" to rootProject.layout.projectDirectory.dir("storage/web-worker"),
+    "hiki-spelling-worker" to layout.projectDirectory.dir("web-spelling"),
+)
+val installedPackages = rootProject.layout.buildDirectory.dir("wasm/node_modules")
 
 tasks.withType<KotlinWebpack>().configureEach {
-    inputs.dir(sqliteWorkerSource).withPropertyName("sqliteWorkerSource").withPathSensitivity(PathSensitivity.RELATIVE)
-    val sourceDirectory = sqliteWorkerSource.asFile
-    val installedDirectory = installedSqliteWorker.get().asFile
-    doFirst {
-        installedDirectory.mkdirs()
-        for (file in sourceDirectory.listFiles().orEmpty().filter { it.isFile }) {
-            file.copyTo(installedDirectory.resolve(file.name), overwrite = true)
+    for ((packageName, source) in workerPackages) {
+        inputs.dir(source).withPropertyName("$packageName source").withPathSensitivity(PathSensitivity.RELATIVE)
+        val sourceDirectory = source.asFile
+        val installedDirectory = installedPackages.get().dir(packageName).asFile
+        doFirst {
+            installedDirectory.mkdirs()
+            for (file in sourceDirectory.listFiles().orEmpty().filter { it.isFile }) {
+                file.copyTo(installedDirectory.resolve(file.name), overwrite = true)
+            }
         }
     }
 }

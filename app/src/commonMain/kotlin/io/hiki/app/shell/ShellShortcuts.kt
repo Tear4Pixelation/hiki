@@ -63,6 +63,12 @@ enum class ShellShortcut {
 
     /** Alt+R (⌥⌘R): the find bar's Regex, only while it is open. */
     FindRegex,
+
+    /** F7: the open page's Spelling sidebar (docs/ui-spelling.md). */
+    Spelling,
+
+    /** Ctrl+. (Ctrl on Apple too): the corrections of the word at the caret, else of the page's next mistake. */
+    SpellingCorrections,
     ;
 
     /** One of the interface scale shortcuts, which work whatever is open (ui-settings.md §2.1). */
@@ -212,6 +218,9 @@ fun shellShortcutFor(event: KeyEvent): ShellShortcut? {
     if (event.key == Key.F3 && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
         return if (event.isShiftPressed) ShellShortcut.FindPrevious else ShellShortcut.FindNext
     }
+    // F7: the Spelling sidebar. Ctrl+. (⌘. is the system's on Apple): the corrections (docs/ui-spelling.md).
+    if (event.key == Key.F7 && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed) return ShellShortcut.Spelling
+    if (event.key == Key.Period && event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed) return ShellShortcut.SpellingCorrections
     val letter = when (event.key) {
         Key.Z -> 'z'
         Key.Y -> 'y'

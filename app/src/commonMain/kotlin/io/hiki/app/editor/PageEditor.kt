@@ -164,6 +164,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import io.hiki.app.editor.find.openFor
+import io.hiki.app.editor.spelling.PageSpellingFeed
+import io.hiki.app.editor.spelling.SpellMistake
+import io.hiki.app.editor.spelling.SpellingOverlay
+import io.hiki.app.editor.spelling.mistake
+import io.hiki.app.editor.spelling.rememberSpellCorrections
+import io.hiki.app.editor.spelling.rememberSpellMarks
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -451,6 +457,10 @@ private fun PageEditorBody(    editor: PageEditorState,
     // The list items around the blocks (breadcrumbs, title, properties, page discussion; a footer): their presses are
     // theirs, never a drag selection or a menu of the nearest block.
     val chromeRows = remember(editor) { mutableMapOf<String, LayoutCoordinates>() }
+    // Spelling and grammar (docs/ui-spelling.md): null where the page isn't checked.
+    val corrections = rememberSpellCorrections(editor, geometry, tables, listState, coroutineScope)
+    // The marked word the open menu was opened on: its corrections come first.
+    var menuMistake by remember(editor) { mutableStateOf<SpellMistake?>(null) }
     // The open menu is a table's (its cell, row, column or block menu): these groups; null: the editor's own.
     var menuTableGroups by remember(editor) { mutableStateOf<(() -> ContextMenuGroups)?>(null) }
     var menuTableState by remember(editor) { mutableStateOf<TableBlockState?>(null) }
@@ -723,12 +733,16 @@ private fun PageEditorBody(    editor: PageEditorState,
     // The editor's own menu (a handle's, a database's, the caret's or selection's) adds "Embedded in N pages ›" for its
     // block when that block is in an embedded stretch (docs/embeds.md §13).
     fun contextMenuGroups(): ContextMenuGroups {
-        menuTableGroups?.takeUnless { editor.readOnly }?.let { tableGroups -> return tableGroups() }
+        val spellingGroups = menuMistake?.let { mistake ->
+            corrections?.spelling?.currentIssue(mistake)?.let { issue -> corrections.groupsOf(mistake.key, issue) }
+        }.orEmpty()
+        menuTableGroups?.takeUnless { editor.readOnly }?.let { tableGroups -> return spellingGroups + tableGroups() }
         val menuBlock = menuHandleBlock ?: menuDatabase ?: editor.activeBlockId ?: editor.multiSelection?.focus?.blockId
-        return withEmbeddedInGroup(editorMenuGroups(), menuBlock?.let(::embeddedInItem))
+        return spellingGroups + withEmbeddedInGroup(editorMenuGroups(), menuBlock?.let(::embeddedInItem))
     }
     /** Opens the menu at [at], below (else above) [avoidLine] so the clicked line stays visible (box coordinates). */
-    fun openContextMenu(at: Offset, fromKeyboard: Boolean, avoidLine: MenuAvoidLine?) {
+    fun openContextMenu(at: Offset, fromKeyboard: Boolean, avoidLine: MenuAvoidLine?, mistake: SpellMistake? = null) {
+        menuMistake = mistake
         menuDatabase = null
         menuHandleBlock = null
         menuTableGroups = null
@@ -741,6 +755,7 @@ private fun PageEditorBody(    editor: PageEditorState,
      */
     fun openDatabaseMenu(blockId: BlockId, at: Offset, avoidLine: MenuAvoidLine?, fromHandle: Boolean = false) {
         if (!fromHandle) editor.deactivate()
+        menuMistake = null
         menuDatabase = blockId
         menuHandleBlock = null
         menuTableGroups = null
@@ -748,6 +763,7 @@ private fun PageEditorBody(    editor: PageEditorState,
     }
     /** A text block's handle: its menu, the caret left where it is. */
     fun openHandleMenu(blockId: BlockId, at: Offset, avoidLine: MenuAvoidLine) {
+        menuMistake = null
         menuDatabase = null
         menuHandleBlock = blockId
         menuTableGroups = null
@@ -849,7 +865,7 @@ private fun PageEditorBody(    editor: PageEditorState,
 
     fun handleHistoryKey(event: KeyEvent): Boolean? {
         val shortcut = shellShortcutFor(event) ?: return null
-        if (shortcut == ShellShortcut.SimulateRemoteEdit || shortcut == ShellShortcut.Settings || shortcut == ShellShortcut.WorkspaceSettings || shortcut == ShellShortcut.Find || shortcut == ShellShortcut.Replace || shortcut == ShellShortcut.FindNext || shortcut == ShellShortcut.FindPrevious || shortcut == ShellShortcut.Share || shortcut == ShellShortcut.Export || shortcut.isInterfaceScale) return null
+        if (shortcut == ShellShortcut.SimulateRemoteEdit || shortcut == ShellShortcut.Settings || shortcut == ShellShortcut.WorkspaceSettings || shortcut == ShellShortcut.Find || shortcut == ShellShortcut.Replace || shortcut == ShellShortcut.FindNext || shortcut == ShellShortcut.FindPrevious || shortcut == ShellShortcut.Share || shortcut == ShellShortcut.Export || shortcut == ShellShortcut.Spelling || shortcut == ShellShortcut.SpellingCorrections || shortcut.isInterfaceScale) return null
         // Read only: Undo and Redo change nothing here (the keys are used up so no field acts on them either).
         if (editor.readOnly && (shortcut == ShellShortcut.Undo || shortcut == ShellShortcut.Redo)) return true
         return onHistoryShortcut(shortcut)
@@ -932,11 +948,12 @@ private fun PageEditorBody(    editor: PageEditorState,
     fun openTableMenu(table: TableBlockState, groups: () -> ContextMenuGroups, anchor: LayoutCoordinates, at: Offset) {
         val box = boxCoordinates?.takeIf { it.isAttached } ?: return
         if (!anchor.isAttached) return
+        menuMistake = listCoordinates?.takeIf { it.isAttached }?.let { list -> corrections?.mistakeAt(list.localPositionOf(anchor, at))?.first?.mistake }
         menuDatabase = null
         menuHandleBlock = null
         menuTableGroups = groups
         menuTableState = table
-        contextMenu.open(box.localPositionOf(anchor, at), fromKeyboard = false, groups(), avoidLine = null)
+        contextMenu.open(box.localPositionOf(anchor, at), fromKeyboard = false, contextMenuGroups(), avoidLine = null)
     }
     // A closed menu releases the row or column handle it was opened from.
     LaunchedEffect(contextMenu.isOpen) {
@@ -1008,8 +1025,10 @@ private fun PageEditorBody(    editor: PageEditorState,
             openHandleMenu(target, at, line ?: MenuAvoidLine(at.y, at.y))
             return
         }
+        // Before the caret moves, as the line: the marked word under the pointer.
+        val mistake = corrections?.mistakeAt(position)?.first?.mistake
         if (caret != null && !editor.selectionContains(caret)) editor.activate(caret.blockId, CaretPlacement.AtOffset(caret.offset))
-        openContextMenu(box.localPositionOf(list, position), fromKeyboard = false, line)
+        openContextMenu(box.localPositionOf(list, position), fromKeyboard = false, line, mistake)
     }
 
     /**
@@ -1214,12 +1233,13 @@ private fun PageEditorBody(    editor: PageEditorState,
                 if (popoverKeys?.isClaimed == true) return@onPreviewKeyEvent true
                 // The + menu's own field has the focus, and handles its keys (Enter, ↑/↓, Esc).
                 if (barDock.isInsertOpen) return@onPreviewKeyEvent false
+                if (corrections?.handleKey(event) == true) return@onPreviewKeyEvent true
                 if (contextMenu.handleKey(event, contextMenuGroups())) return@onPreviewKeyEvent true
                 // The title has its own menu (TextFieldContextMenuArea).
                 if (event.isContextMenuKey() && !editor.titleFocused && editor.hasFocus) {
                     val anchor = contextMenuKeyAnchor(editor, geometry, listState, boxCoordinates)
                     if (anchor != null) {
-                        openContextMenu(anchor.first, fromKeyboard = true, anchor.second)
+                        openContextMenu(anchor.first, fromKeyboard = true, anchor.second, corrections?.mistakeAtCaret())
                         return@onPreviewKeyEvent true
                     }
                 }
@@ -1289,7 +1309,8 @@ private fun PageEditorBody(    editor: PageEditorState,
         val arrivalTint = MaterialTheme.colorScheme.secondaryContainer
         // Touch: the docked bar (and on web the on-screen keyboard under it) covers the list's bottom; the same
         // clearance as bottom padding lets the last lines and the caret scroll above them (ui-formatting-bar.md).
-        val listPadding = if (touchMode && dockedBarClearance > 0.dp) contentPadding.plusBottom(dockedBarClearance) else contentPadding
+        val coveredAtBottom = maxOf(if (touchMode) dockedBarClearance else 0.dp, editor.spelling?.bottomClearance ?: 0.dp)
+        val listPadding = if (coveredAtBottom > 0.dp) contentPadding.plusBottom(coveredAtBottom) else contentPadding
         LazyColumn(
             state = listState,
             contentPadding = listPadding,
@@ -1298,7 +1319,15 @@ private fun PageEditorBody(    editor: PageEditorState,
                 .onGloballyPositioned {
                     listCoordinates = it
                     caretAutoScroll.list = it
+                    corrections?.list = it
                 }
+                .then(
+                    if (corrections == null) {
+                        Modifier
+                    } else {
+                        Modifier.pointerInput(corrections) { with(corrections) { watchClicks() } }
+                    },
+                )
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -1322,6 +1351,7 @@ private fun PageEditorBody(    editor: PageEditorState,
                             // the list, so their own clicks do not arrive here).
                             if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
                                 editor.closeInlineMenu()
+                                if (event.type == PointerEventType.Scroll) corrections?.close()
                                 caretAutoScroll.onPointer()
                             }
                             pointerDown = !mouseWithoutPrimary && event.changes.any { it.pressed }
@@ -1677,6 +1707,7 @@ private fun PageEditorBody(    editor: PageEditorState,
                                     editor.selectImage(block.id)
                                     menuDatabase = null
                                     menuHandleBlock = null
+                                    menuMistake = null
                                     menuTableGroups = groups
                                     menuTableState = null
                                     contextMenu.open(top, fromKeyboard = false, groups(), line)
@@ -1686,6 +1717,7 @@ private fun PageEditorBody(    editor: PageEditorState,
                                     val groups = { withEmbeddedIn(block.id, tableGroups()) }
                                     menuDatabase = null
                                     menuHandleBlock = null
+                                    menuMistake = null
                                     menuTableGroups = groups
                                     menuTableState = tableState
                                     contextMenu.open(top, fromKeyboard = false, groups(), line)
@@ -1770,6 +1802,9 @@ private fun PageEditorBody(    editor: PageEditorState,
             CommentsLayer(editor, geometry, listState, comments, commentsLayout)
         }
         EditorScrollbar(listState, onDrag = editor::closeInlineMenu)
+        // docs/ui-spelling.md: the session follows the page; the Fixes chip and the corrections at the word.
+        editor.spelling?.let { spelling -> PageSpellingFeed(spelling, listState) }
+        if (corrections != null) SpellingOverlay(corrections, touchMode, isCovered = contextMenu.isOpen || pointerDown && editor.hasSelection)
         val historyStep: (ShellShortcut) -> Unit = { shortcut -> onHistoryShortcut(shortcut) }
         val commentBar = toolsComments?.takeIf { it.canComment }?.let { pageComments ->
             CommentBarAction(
@@ -2538,6 +2573,7 @@ private fun ActiveBlock(
     val findColors = findHighlightColors()
     val (findBarHere, findKey) = blockFindKey(editor, blockId)
     val findHighlights = findBarHere.highlightsIn(findKey)
+    val spellMarks = rememberSpellMarks(editor, io.hiki.core.find.FindUnitKey.Block(blockId))
     val outputTransformation = rememberStableOutputTransformation(blockId) {
         val currentMatch = findBarHere.highlightsIn(findKey).firstOrNull { it.current }
         showActiveMarkdown(
@@ -2682,6 +2718,9 @@ private fun ActiveBlock(
                     if (findHighlights.isNotEmpty()) {
                         drawFindHighlights(layout, findLayoutRanges(findHighlights, entry.shown.maths) { raw -> entry.layoutOffsetOf(raw, layout) }, findColors)
                     }
+                    if (layout.layoutInput.text.length == entry.shown.map.outputLength) {
+                        spellMarks?.draw(this, layout, entry.shown.maths) { raw -> entry.layoutOffsetOf(raw, layout) }
+                    }
                     drawChips(layout, entry.shown, styles.chipColors, chipIcons.page, chipIcons.broken)
                     drawDateChips(layout, entry.shown, dateColors, dateIcons)
                     drawFileChips(layout, entry.shown, fileLooks, blockId.value)
@@ -2698,7 +2737,7 @@ private fun ActiveBlock(
             inputTransformation = editor.blockInputTransformation,
             outputTransformation = outputTransformation,
             // Settings → Editing → Autocorrect (soft keyboards); never in code.
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = editor.settings.spellCheck && !kind.isFenced),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = editor.settings.keyboardAutocorrect && !kind.isFenced),
             textStyle = textStyle,
             cursorBrush = SolidColor(if (mathCaret) Color.Transparent else caretColor),
             onTextLayout = { getResult ->
@@ -2832,6 +2871,7 @@ private fun InactiveBlock(
     val findColors = findHighlightColors()
     val (findBarHere, findKey) = blockFindKey(editor, block.id)
     val findHighlights = findBarHere.highlightsIn(findKey)
+    val spellMarks = rememberSpellMarks(editor, io.hiki.core.find.FindUnitKey.Block(block.id))
     val findRanges = if (findHighlights.isEmpty()) emptyList() else findLayoutRanges(findHighlights, chipped.maths) { raw -> chipped.map.toOutput(display.rawToDisplay(raw)) }
     val findFormulaRanges = if (findHighlights.isEmpty()) emptyList() else findLayoutRanges(findHighlights, chipped.maths, formulas = true) { it }
     var textLayout by remember(block.id) { mutableStateOf<TextLayoutResult?>(null) }
@@ -2940,13 +2980,16 @@ private fun InactiveBlock(
 
     @Composable
     fun BlockText(modifier: Modifier) {
-        val chipsModifier = if (chipped.chips.isEmpty() && codeRanges.isEmpty() && chipped.links.isEmpty() && chipped.dates.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty()) {
+        val chipsModifier = if (chipped.chips.isEmpty() && codeRanges.isEmpty() && chipped.links.isEmpty() && chipped.dates.isEmpty() && chipped.files.isEmpty() && findRanges.isEmpty() && spellMarks == null) {
             Modifier
         } else {
             Modifier.drawBehind {
                 val layout = entry.layout ?: return@drawBehind
                 if (layout.layoutInput.text.length == chipped.map.outputLength) drawInlineCodeBackgrounds(layout, codeRanges, styles.codeBackground)
                 if (layout.layoutInput.text.length == chipped.map.outputLength) drawFindHighlights(layout, findRanges, findColors)
+                if (layout.layoutInput.text.length == chipped.map.outputLength) {
+                    spellMarks?.draw(this, layout, chipped.maths) { raw -> chipped.map.toOutput(display.rawToDisplay(raw)) }
+                }
                 drawChips(layout, chipped, styles.chipColors, chipIcons.page, chipIcons.broken, hoveredChip?.takeIf { it in chipped.chips })
                 drawDateChips(layout, chipped, dateColors, dateIcons, hoveredDate?.takeIf { it in chipped.dates })
                 drawFileChips(layout, chipped, fileLooks, block.id.value, hoveredFile?.takeIf { it in chipped.files })

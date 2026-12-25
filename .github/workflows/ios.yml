@@ -50,6 +50,12 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      # The spelling engine and the languages, which are not in git (tools/spelling/README.md).
+      - name: Get the spelling engine
+        run: |
+          python3 tools/spelling/download.py "$RUNNER_TEMP/spelling"
+          mkdir -p ~/.gradle
+          printf 'hiki.spelling.directory=%s\nhiki.spelling.required=true\n' "$RUNNER_TEMP/spelling" >> ~/.gradle/gradle.properties
       # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
       - name: Give Gradle more memory
         run: |
@@ -111,6 +117,12 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      # The spelling engine and the languages, which are not in git (tools/spelling/README.md).
+      - name: Get the spelling engine
+        run: |
+          python3 tools/spelling/download.py "$RUNNER_TEMP/spelling"
+          mkdir -p ~/.gradle
+          printf 'hiki.spelling.directory=%s\nhiki.spelling.required=true\n' "$RUNNER_TEMP/spelling" >> ~/.gradle/gradle.properties
       # Linking the release framework runs out of memory in gradle.properties' 4 GB. The user's file wins over it.
       - name: Give Gradle more memory
         run: |

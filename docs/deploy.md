@@ -206,7 +206,7 @@ variable, the data directory's `server.conf` (written by the first `--url`/`--po
 | `--host`, `HIKI_HOST` | `127.0.0.1` | Keep loopback. The proxy terminates TLS; the server must not be reachable directly (the container listens on `0.0.0.0` inside, published on the host's loopback only). |
 | `HIKI_TRUSTED_PROXIES` | `127.0.0.1,::1` when listening on loopback, else nobody (the container: loopback and the private networks) | Comma-separated addresses or CIDR networks whose `X-Forwarded-For` is used for rate limits, session lists and audit (the right-most address that isn't a trusted proxy); `none` for nobody. **Untrusted behind a proxy, every user shares the proxy's address**: one attacker's ten wrong passwords a minute then lock everyone out of signing in. Set to anything but your proxy, clients could spoof their address. With rootless podman's default network (`podman run` without compose) connections arrive from the host's own address: use compose, or set this to that address. |
 | `--data`, `HIKI_DATA_DIR` | `~/.local/share/hiki` | Absolute path. Holds `server.conf`, the databases, keys and backups. |
-| `HIKI_WEB_DIR` | `web/` next to the binary, if it has an `index.html` | The web app to serve at `/`. |
+| `HIKI_WEB_DIR` | `web/` next to the binary, if it has an `index.html` | The web app to serve at `/`. Its `spelling/` holds the engine and languages for spell checking (tools/spelling-web/README.md); without it the web app offers none. |
 
 Optional `/etc/hiki/hiki.env` (mode 0640, root:hiki), read by the unit if it exists, for anything not stored, e.g. the
 limits below. Comments only on their own lines: systemd's EnvironmentFile keeps a trailing `# …` as part of the value.
@@ -401,7 +401,7 @@ or `preload` only if every subdomain of yours is https-only, by replacing the he
 
 Body sizes: the server's own limits are 1 MB for everything, 4 MB for workspace icon uploads (`…/icon`, refused above
 1 MB with a message) and 16 MB for the server image (`/setup/server`, `/admin/server-icon`, `/admin/server/image`, so a
-too-large file still reaches the form for its message). A proxy limit of 16 MB lets those messages through; the server
+too-large file still reaches the form for its message). A proxy limit of 24 MB lets those messages and files of up to 20 MB (docs/files.md) through; the server
 enforces the rest. **One exception:** a backup uploaded for a restore (`/admin/backups/upload`, M8.8) may be as large as
 the server's data, up to `HIKI_BACKUP_UPLOAD_LIMIT_MB` (default 4000 MB). The server streams it to disk and checks it
 before anything is replaced; give that one path the same limit in the proxy (below), and don't buffer it in memory.
@@ -415,11 +415,11 @@ unless told to. The full version below adds a body limit, compression and an acc
 ```caddyfile
 hiki.example.com {
 	encode zstd gzip
-	# 16 MB for everything but a backup upload for a restore (/admin/backups/upload: HIKI_BACKUP_UPLOAD_LIMIT_MB, 4000 MB).
+	# 24 MB (files go up to 20 MB) for everything but a backup upload for a restore (/admin/backups/upload: HIKI_BACKUP_UPLOAD_LIMIT_MB, 4000 MB).
 	@backupUpload path /admin/backups/upload
 	@notBackupUpload not path /admin/backups/upload
 	request_body @notBackupUpload {
-		max_size 16MB
+		max_size 24MB
 	}
 	request_body @backupUpload {
 		max_size 4000MB
@@ -522,7 +522,7 @@ server {
     server_tokens off;
     access_log /var/log/nginx/hiki.access.log hiki;
 
-    client_max_body_size 16m;
+    client_max_body_size 24m;
     client_header_timeout 15s;     # slow-header clients (slowloris) are dropped here
     client_body_timeout 30s;
     send_timeout 60s;

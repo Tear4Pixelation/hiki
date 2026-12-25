@@ -911,11 +911,11 @@ EOF
 
 ${instance_urls[i]} {
 ${caddy_tls}	encode zstd gzip
-	# 16 MB for everything but a backup upload for a restore (/admin/backups/upload: HIKI_BACKUP_UPLOAD_LIMIT_MB, 4000 MB).
+	# 24 MB (files go up to 20 MB) for everything but a backup upload for a restore (/admin/backups/upload: HIKI_BACKUP_UPLOAD_LIMIT_MB, 4000 MB).
 	@backupUpload path /admin/backups/upload
 	@notBackupUpload not path /admin/backups/upload
 	request_body @notBackupUpload {
-		max_size 16MB
+		max_size 24MB
 	}
 	request_body @backupUpload {
 		max_size 4000MB
@@ -945,7 +945,7 @@ https:// {
 	}
 	encode zstd gzip
 	request_body {
-		max_size 16MB
+		max_size 24MB
 	}
 	header -Server
 	reverse_proxy $upstream_host:${instance_ports[0]}
@@ -1035,7 +1035,7 @@ EOF
     server_tokens off;
     access_log /var/log/nginx/${units[i]}.access.log hiki;
 
-    client_max_body_size 16m;
+    client_max_body_size 24m;
     client_header_timeout 15s;     # slow-header clients (slowloris) are dropped here
     client_body_timeout 30s;
     send_timeout 60s;
@@ -1131,7 +1131,7 @@ EOF
     ProxyRequests Off
     RequestHeader unset X-Forwarded-For early      # a client's own value is dropped; mod_proxy adds the real address
     RequestHeader set X-Forwarded-Proto "$( [[ ${instance_urls[i]} == https://* ]] && echo https || echo http )"
-    LimitRequestBody 16777216                      # 16 MB
+    LimitRequestBody 25165824                      # 24 MB
     ProxyTimeout 600                               # a restore checks every database before it answers
 
     <Location "/admin/backups/upload">             # a backup uploaded for a restore (A33): the server checks the size
@@ -1678,7 +1678,7 @@ case $proxy in
 			"  no response buffering (the feed streams NDJSON)." \
 			"- **X-Forwarded-For** set to the client's address, replacing (not appending to) what the client sent. Hiki believes" \
 			"  it only from $( ((container)) && [[ $method != quadlet ]] && printf 'loopback and the private networks (the image'"'"'s default)' || printf 'loopback (127.0.0.1, ::1)'); a proxy that connects from elsewhere needs \`HIKI_TRUSTED_PROXIES\`." \
-			"- **Body size:** 16 MB, except \`/admin/backups/upload\` (up to 4000 MB, streamed, not buffered)." \
+			"- **Body size:** 24 MB, except \`/admin/backups/upload\` (up to 4000 MB, streamed, not buffered)." \
 			"- **No \`Strict-Transport-Security\`** in the proxy: Hiki sends it." \
 			"- **Logs:** keep the paths \`/s/…\`, \`/invite/…\`, \`/join/…\`, \`/reset/…\`, \`/setup/…\` and \`/app-callback?…\` (one-time tokens)" \
 			"  and the Referer out of access logs, or log no path." \

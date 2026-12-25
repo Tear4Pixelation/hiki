@@ -21,7 +21,7 @@ sealed interface PreferenceChange {
  *
  * **Last write wins** per key by the server's receive time: changes apply in the order they arrive, each in one
  * transaction. A write's `updated_at` is the clock, or the user's previous maximum + 1, so the version (the maximum
- * `updated_at` of the stored keys; 0 for none) moves with every write.
+ * `updated_at` of the stored keys; 0 for none) moves with every write. The rows of [SpellingDirectory] don't count.
  */
 class PreferenceDirectory internal constructor(private val accounts: Accounts) {
     private val database get() = accounts.database
@@ -38,7 +38,7 @@ class PreferenceDirectory internal constructor(private val accounts: Accounts) {
         val removed = patch.remove.toSet()
         val now = clock.now().millis()
         return database.transaction {
-            val previous = queryOne("SELECT COALESCE(MAX(updated_at), 0) FROM user_preferences WHERE user_id = ?", userId.value) { row -> row.long(0) } ?: 0L
+            val previous = queryOne("SELECT COALESCE(MAX(updated_at), 0) FROM user_preferences WHERE user_id = ? AND key NOT LIKE '${SpellingDirectory.KEY_PREFIX}%'", userId.value) { row -> row.long(0) } ?: 0L
             val stamp = maxOf(now, previous + 1)
             for ((key, value) in patch.set) {
                 if (key in removed) continue
@@ -85,7 +85,7 @@ class PreferenceDirectory internal constructor(private val accounts: Accounts) {
     private fun AccountsSql.readSet(userId: UserId): PreferencesResponse {
         val values = LinkedHashMap<String, String>()
         var latest = 0L
-        query("SELECT key, value, updated_at FROM user_preferences WHERE user_id = ? ORDER BY key", userId.value) { row ->
+        query("SELECT key, value, updated_at FROM user_preferences WHERE user_id = ? AND key NOT LIKE '${SpellingDirectory.KEY_PREFIX}%' ORDER BY key", userId.value) { row ->
             // A key a later version takes off the allowlist stays stored but is never served.
             if (row.text(0) in AccountPreferences.ALLOWED_KEYS) values[row.text(0)] = row.text(1)
             latest = maxOf(latest, row.long(2))

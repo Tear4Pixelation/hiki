@@ -1,0 +1,6 @@
+body { font: 17px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 1.5rem auto; padding: 0 1rem; color-scheme: light dark; }
+textarea { width: 100%; font: inherit; box-sizing: border-box; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+button { font: inherit; padding: .5rem 1rem; min-height: 44px; }
+button[aria-pressed=true] { outline: 3px solid Highlight; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }

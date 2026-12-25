@@ -166,6 +166,9 @@ class Accounts internal constructor(
     /** The user's own preferences that follow the account (ui-settings.md §8.2: the font theme now). */
     val preferences = PreferenceDirectory(this)
 
+    /** The user's own words, turned-off rules and languages of the spell checker (ui-settings.md §8.2a). */
+    val spelling = SpellingDirectory(this)
+
     /** Personal agents and their keys (accounts.md 17; M9.4). */
     val agents = AgentDirectory(this)
 

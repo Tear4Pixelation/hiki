@@ -189,6 +189,9 @@ class PageEditorState internal constructor(
      */
     var findBar: io.hiki.app.editor.find.FindBarState? by mutableStateOf(null)
 
+    /** Spelling and grammar of this page while it is open (docs/ui-spelling.md); null where nothing is checked. */
+    var spelling: io.hiki.app.editor.spelling.PageSpelling? by mutableStateOf(null)
+
     /** The blocks in display order. Never empty: an empty page shows an unsaved draft block ([isDraft]). */
     var blocks: List<Block> by mutableStateOf(initialBlocks.ifEmpty { listOf(newDraft()) })
         private set
@@ -2537,7 +2540,9 @@ class PageEditorState internal constructor(
         when {
             activeBlockId != null -> focusTarget?.focusBlockField()
             multiSelection != null -> focusTarget?.focusSelectionField()
-            else -> editingCell?.focus?.invoke()
+            editingCell != null -> editingCell?.focus?.invoke()
+            editingCaption != null -> editingCaption?.focus?.invoke()
+            titleFocused -> focusTarget?.focusTitle()
         }
     }
 
@@ -3329,7 +3334,15 @@ class PageEditorState internal constructor(
     fun isTable(blockId: BlockId): Boolean = blocks.firstOrNull { it.id == blockId }?.let { isTableBlock(it.text) } == true
 
     /** A table whose first (or, [fromEnd], last) row should start editing: set by the keyboard and `/table`. */
-    data class TableFocusRequest(val blockId: BlockId, val fromEnd: Boolean)
+    data class TableFocusRequest(val blockId: BlockId, val fromEnd: Boolean, val at: CellCaret? = null)
+
+    /** A place in a table's text: the raw [offset] in the cell at [row] and [column]. */
+    data class CellCaret(val row: Int, val column: Int, val offset: Int)
+
+    /** Puts the caret [at] a place in the table [blockId]. */
+    fun focusTableCell(blockId: BlockId, at: CellCaret) {
+        tableFocusRequest = TableFocusRequest(blockId, fromEnd = false, at)
+    }
 
     /** The pending [TableFocusRequest]; the table takes it with [takeTableFocusRequest]. */
     var tableFocusRequest: TableFocusRequest? by mutableStateOf(null)
@@ -3347,6 +3360,17 @@ class PageEditorState internal constructor(
      * cleared by the table ([TableBlock]).
      */
     internal var editingCell: TableCellText? by mutableStateOf(null)
+
+    /** The image caption being edited. Set and cleared by the image. */
+    internal var editingCaption: CaptionText? by mutableStateOf(null)
+
+    /** The caption to edit next and where the caret goes; the image takes it. */
+    internal var captionEditRequest: CaptionEditRequest? by mutableStateOf(null)
+
+    /** Edits the caption of image [blockId] with the caret at [offset]. */
+    internal fun editCaption(blockId: BlockId, offset: Int) {
+        if (!readOnly && indexOf(blockId) >= 0) captionEditRequest = CaptionEditRequest(blockId, offset)
+    }
 
     /** Whether a text is being edited that the inline formatting commands act on: the active block or a table cell. */
     internal val canFormatText: Boolean get() = activeBlockId != null || editingCell != null
@@ -3404,6 +3428,67 @@ class PageEditorState internal constructor(
         if (index < 0 || blocks[index].text == text) return null
         val caretAt = Caret(blockId, 0)
         return applyCompound(CompoundEdits.editText(blocks, index, text, caretAt), caretAt)
+    }
+
+    /**
+     * Writes a spelling correction: [edit] of the text of [key], which must still be [before]. One edit and one undo
+     * step; where that text is being edited, the caret goes to the correction's end. False if the text is another one.
+     */
+    internal fun applyCorrection(key: io.hiki.core.find.FindUnitKey, before: String, edit: io.hiki.app.spelling.SpellEdit): Boolean {
+        if (readOnly) return false
+        val after = edit.applyTo(before)
+        val cell = editingCell
+        val isEdited = when (key) {
+            is io.hiki.core.find.FindUnitKey.Block -> key.blockId == activeBlockId
+            is io.hiki.core.find.FindUnitKey.TableCell -> activeBlockId == null && cell?.key() == key
+            is io.hiki.core.find.FindUnitKey.ImageCaption -> return correctCaption(key.blockId, before, edit)
+            io.hiki.core.find.FindUnitKey.Title -> return correctTitle(before, edit)
+            is io.hiki.core.find.FindUnitKey.Embedded -> return false
+        }
+        if (isEdited) {
+            val field = if (key is io.hiki.core.find.FindUnitKey.Block) blockField else cell?.field ?: return false
+            if (field.text.toString() != before) return false
+            editActiveText { TextWithSelection(after, edit.caret, edit.caret) }
+            return true
+        }
+        val blockId = if (key is io.hiki.core.find.FindUnitKey.Block) key.blockId else (key as io.hiki.core.find.FindUnitKey.TableCell).blockId
+        val stored = blocks.firstOrNull { it.id == blockId }?.text ?: return false
+        if (key is io.hiki.core.find.FindUnitKey.Block) {
+            if (stored != before) return false
+            replaceTable(blockId, after)
+            return true
+        }
+        key as io.hiki.core.find.FindUnitKey.TableCell
+        val table = io.hiki.core.markdown.TableMarkdown.parse(stored) ?: return false
+        if (key.row >= table.rowCount || key.column >= table.columnCount || table.cell(key.row, key.column) != before) return false
+        replaceTable(blockId, io.hiki.core.markdown.TableMarkdown.render(table.withCell(key.row, key.column, after)))
+        return true
+    }
+
+    private fun correctCaption(blockId: BlockId, before: String, edit: io.hiki.app.spelling.SpellEdit): Boolean {
+        val caption = editingCaption?.takeIf { it.blockId == blockId }
+        if (caption != null) {
+            // Written with the rest of the caption when its editing ends.
+            if (caption.field.text.toString() != before) return false
+            caption.field.edit {
+                replace(edit.start, edit.end, edit.replacement)
+                selection = FieldRange(edit.caret)
+            }
+            return true
+        }
+        val stored = blocks.firstOrNull { it.id == blockId }?.text ?: return false
+        if (io.hiki.core.markdown.ImageMarkdown.parse(stored)?.alt != before) return false
+        replaceImage(blockId, io.hiki.core.markdown.ImageMarkdown.withAlt(stored, edit.applyTo(before)) ?: return false)
+        return true
+    }
+
+    private fun correctTitle(before: String, edit: io.hiki.app.spelling.SpellEdit): Boolean {
+        if (titleField.text.toString() != before || edit.applyTo(before).length > PageTitleText.MAX_LENGTH) return false
+        // What was typed until now is an undo step of its own.
+        leaveTitle()
+        editTitleField(edit.start, edit.end, edit.caret, edit.replacement)
+        leaveTitle()
+        return true
     }
 
     /** Removes a table block (its block menu's Delete table): one undo step; returns the result for the snackbar. */
@@ -3882,6 +3967,15 @@ class PageEditorState internal constructor(
         focusTarget?.focusTitle()
     }
 
+    /** Edits the title with the caret at [offset]. */
+    internal fun focusTitleAt(offset: Int) {
+        if (readOnly || isTypeDescription) return
+        deactivate()
+        val text = titleField.text.toString()
+        setTitleFieldText(text, FieldRange(offset.coerceIn(0, text.length)))
+        focusTarget?.focusTitle()
+    }
+
     /** Moving from the title into the blocks: its text is written now and its typing group ends. */
     private fun leaveTitle() {
         syncFromTitleField()
@@ -3949,10 +4043,10 @@ class PageEditorState internal constructor(
         updateHistoryFlags()
     }
 
-    /** Replaces `start until end` of the title field by nothing, as the user's edit (recorded and debounced like typing). */
-    private fun editTitleField(start: Int, end: Int, caret: Int) {
+    /** Replaces `start until end` of the title field by [replacement], as the user's edit (recorded and debounced like typing). */
+    private fun editTitleField(start: Int, end: Int, caret: Int, replacement: String = "") {
         titleField.edit {
-            replace(start, end, "")
+            replace(start, end, replacement)
             selection = FieldRange(caret)
         }
         titleField.undoState.clearHistory()
@@ -5293,7 +5387,7 @@ class PageEditorState internal constructor(
     }
 
     /** Opens every collapsed heading that hides block [index] (an edit is about to reach into it). */
-    private fun unfoldHeadingsAround(index: Int) {
+    internal fun unfoldHeadingsAround(index: Int) {
         collapsedHeadingsAround(index).forEach { headingFolds.set(it, false) }
     }
 
@@ -5646,3 +5740,9 @@ class PageEditorState internal constructor(
 }
 
 private fun List<Block>.replacing(index: Int, block: Block): List<Block> = toMutableList().also { it[index] = block }
+
+/** The caption of image [blockId] while it is edited in [field]; [focus] gives the field its focus back. */
+internal class CaptionText(val blockId: BlockId, val field: TextFieldState, val focus: () -> Unit)
+
+/** See [PageEditorState.captionEditRequest]. */
+internal data class CaptionEditRequest(val blockId: BlockId, val offset: Int)
